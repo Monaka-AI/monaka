@@ -611,7 +611,7 @@ class BCCWJComainu(Encoder):
                 pos_ = l
                 # 用言のみ活用情報を追記
                 if self.is_yougen(pos_):
-                    out[self.FIELDS.index("l_cType")] = m['cType(S)']
+                    out[self.FIELDS.index("l_cType")] = m['sysCType(S)']
                     out[self.FIELDS.index("l_cForm")] = m['cForm(S)']
                 else:
                     out[self.FIELDS.index("l_cType")] = ""
@@ -626,7 +626,7 @@ class BCCWJComainu(Encoder):
                 out[self.FIELDS.index("l_pos")] = "*"
                 # 用言のみ活用情報を追記
                 if self.is_yougen(pos_):
-                    outs[start][self.FIELDS.index("l_cType")] = m['cType(S)'] # 長単位先頭のトークンを上書き
+                    outs[start][self.FIELDS.index("l_cType")] = m['sysCType(S)'] # 長単位先頭のトークンを上書き
                     outs[start][self.FIELDS.index("l_cForm")] = m['cForm(S)'] # 長単位先頭のトークンを上書き¥
                 out[self.FIELDS.index("l_cType")] = "*"
                 out[self.FIELDS.index("l_cForm")] = "*"
