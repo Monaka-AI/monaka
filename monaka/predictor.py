@@ -1123,7 +1123,7 @@ class EnsemblePredictor:
                 prv = wid
         return res
 
-    def predict(self, input: List[str], suw_tokenizer: str, suw_tokenizer_option: dict, encoder_name: str, batch_size: int = 8, use_predicted_pos: bool = False **kwargs):
+    def predict(self, input: List[str], suw_tokenizer: str, suw_tokenizer_option: dict, encoder_name: str, batch_size: int = 8, use_predicted_pos: bool = False, **kwargs):
         encoder = Encoder.by_name(encoder_name)(**kwargs)
         tokenizer = SUWTokenizer.by_name(suw_tokenizer)(**suw_tokenizer_option)
 
