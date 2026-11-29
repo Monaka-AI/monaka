@@ -66,6 +66,113 @@ GPU を使う場合は、先に `PyTorch の公式手順 <https://pytorch.org/ge
 
 このドキュメントでは、pipインストール時をベースに解説を行います。
 
+クイックスタート
+=================
+
+インストールから最初の解析までを、コマンドラインと Python のそれぞれで試す手順です。
+
+1. インストールと辞書の準備
+----------------------------
+
+.. code-block:: sh
+
+    pip install git+https://github.com/Monaka-AI/monaka.git
+
+    # 短単位解析に使う UniDic 辞書(現代書き言葉)をダウンロード(初回のみ)
+    monaka download gendai
+
+辞書は ``~/.cache/monaka/gendai`` に保存されます。古典語を解析する場合は ``wabun`` (中古和文)など、
+対象に合った辞書をダウンロードしてください(辞書の一覧は :doc:`03_predict` を参照)。
+
+以下の例では、手軽に試せるよう1つのモデル ``bccwj_core_bigbird_cv0`` (約450MB)を使います。
+初回の解析時に自動でダウンロードされます。
+精度を重視する場合は、3つのモデルをアンサンブルする ``bccwj_core_bigbird`` を使ってください(ダウンロードは約3倍になります)。
+
+2. コマンドラインで試す
+------------------------
+
+文を引数に渡すと、短単位・長単位・文節の解析結果を JSON で出力します。
+
+.. code-block:: sh
+
+    monaka parse bccwj_core_bigbird_cv0 今日はいい天気ですね
+
+.. code-block:: json
+
+    {
+      "tokens": ["今日", "は", "いい", "天気", "です", "ね"],
+      "pos": ["名詞-普通名詞-副詞可能", "助詞-係助詞", "形容詞-非自立可能-形容詞", "名詞-普通名詞-一般", "助動詞-助動詞-デス", "助詞-終助詞"],
+      "luw": ["名詞-普通名詞-一般", "助詞-係助詞", "形容詞-一般-形容詞", "名詞-普通名詞-一般", "助動詞-助動詞-デス", "助詞-終助詞"],
+      "chunk": ["B", "I", "B", "B", "I", "I"],
+      "sentence": "今日はいい天気ですね"
+    }
+
+``tokens`` / ``pos`` が短単位とその品詞、 ``luw`` が長単位品詞、 ``chunk`` が文節境界(``B`` が文節の先頭)です。
+``--output-format`` で出力形式を変えられます。
+
+.. code-block:: sh
+
+    # 文節ごとに区切る
+    monaka parse bccwj_core_bigbird_cv0 今日はいい天気ですね --output-format bunsetsu-split
+    今日は いい 天気ですね
+
+    # MeCab 形式 (表層形, 品詞, 長単位品詞, 文節境界)
+    monaka parse bccwj_core_bigbird_cv0 今日はいい天気ですね --output-format mecab \
+        --node-format "%m,%f[0,1,2],%l,%b\n" --eos-format "\n"
+    今日,名詞,普通名詞,副詞可能,名詞-普通名詞-一般,B
+    は,助詞,係助詞,*,助詞-係助詞,I
+    いい,形容詞,非自立可能,*,形容詞-一般-形容詞,B
+    天気,名詞,普通名詞,一般,名詞-普通名詞-一般,B
+    です,助動詞,*,*,助動詞-助動詞-デス,I
+    ね,助詞,終助詞,*,助詞-終助詞,I
+
+1行1文のテキストファイルを指定すると、ファイル全体を解析します。
+
+.. code-block:: sh
+
+    monaka parse bccwj_core_bigbird_cv0 input.txt --output-format bunsetsu-split > output.txt
+
+3. Python (DSL) で試す
+-----------------------
+
+:py:mod:`monaka.dsl` を使うと、解析結果を Python のオブジェクトとして扱えます。
+
+.. code-block:: python
+
+    import monaka.dsl as monaka
+
+    nlp = monaka.load("bccwj_core_bigbird_cv0", dic="gendai")
+    doc = nlp("今日はいい天気ですね")
+
+    print([t.text for t in doc])                  # 短単位
+    print([(l.text, l.pos) for l in doc.luws])    # 長単位と長単位品詞
+    print([b.text for b in doc.bunsetsu])         # 文節
+
+.. code-block:: text
+
+    ['今日', 'は', 'いい', '天気', 'です', 'ね']
+    [('今日', '名詞-普通名詞-一般'), ('は', '助詞-係助詞'), ('いい', '形容詞-一般-形容詞'), ('天気', '名詞-普通名詞-一般'), ('です', '助動詞-助動詞-デス'), ('ね', '助詞-終助詞')]
+    ['今日は', 'いい', '天気ですね']
+
+複数の文は ``nlp.pipe`` でまとめて解析すると高速です。結果は ``doc.format`` でコマンドラインと同じ形式にできます。
+
+.. code-block:: python
+
+    sentences = ["今日はいい天気ですね", "明日は雨が降るらしい"]
+    for doc in nlp.pipe(sentences):
+        print(doc.format("bunsetsu-split"))
+
+``doc.to_table()`` で、短単位ごとの解析結果を表で確認することもできます。
+
+次のステップ
+-------------
+
+* コマンドラインのオプションや出力形式の詳細: :doc:`03_predict`
+* DSL の詳しい使い方(係り受け解析、独自コンポーネントなど): :doc:`04_dsl`
+* 自分のデータでモデルを学習する: :doc:`02_train`
+
+上記の出力例は、モデルのバージョンによって異なる場合があります。
+
 学習済みモデル
 ================
 
