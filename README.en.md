@@ -11,6 +11,11 @@ If you use a GPU, install [PyTorch](https://pytorch.org/get-started/locally/) fo
 Otherwise the default `torch` package is installed automatically.
 
 ```sh
+pip install monaka
+```
+
+To install the latest development version from GitHub:
+```sh
 pip install git+https://github.com/Monaka-AI/monaka.git
 ```
 
@@ -23,7 +28,7 @@ Optional features are installed with extras:
 | `doc` | building the documentation |
 
 ```sh
-pip install "monaka[dep,train] @ git+https://github.com/Monaka-AI/monaka.git"
+pip install "monaka[dep,train]"
 ```
 
 ## Parse

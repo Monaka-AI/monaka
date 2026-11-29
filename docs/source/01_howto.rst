@@ -4,7 +4,8 @@
 インストール
 ===============
 
-Monakaの導入は、git リポジトリからpipインストールか、クローンなどでローカルにおいたMonaka環境にPYTHONPATHを設定することで動作します。
+Monakaは PyPI で公開しており、pip でインストールできます。
+最新の開発版を使う場合は、git リポジトリからpipインストールするか、クローンなどでローカルにおいたMonaka環境にPYTHONPATHを設定します。
 Python 3.9 以上が必要です。
 
 GPU を使う場合は、先に `PyTorch の公式手順 <https://pytorch.org/get-started/locally/>`_ に従って、
@@ -12,7 +13,12 @@ GPU を使う場合は、先に `PyTorch の公式手順 <https://pytorch.org/ge
 インストールしていない場合は、標準の torch が自動でインストールされます。
 
 .. code-block::
-    :caption: git リポジトリからのpipインストール
+    :caption: PyPI からのインストール
+
+        pip install monaka
+
+.. code-block::
+    :caption: git リポジトリからのpipインストール(最新の開発版)
 
         pip install git+https://github.com/Monaka-AI/monaka.git
 
@@ -31,8 +37,11 @@ GPU を使う場合は、先に `PyTorch の公式手順 <https://pytorch.org/ge
      - ドキュメントのビルド
 
 .. code-block::
-    :caption: git リポジトリからのpipインストール(係り受け解析と学習を含む)
+    :caption: 係り受け解析と学習を含めたインストール
 
+        pip install "monaka[dep,train]"
+
+        # git リポジトリから(最新の開発版)
         pip install "monaka[dep,train] @ git+https://github.com/Monaka-AI/monaka.git"
 
 
@@ -76,7 +85,7 @@ GPU を使う場合は、先に `PyTorch の公式手順 <https://pytorch.org/ge
 
 .. code-block:: sh
 
-    pip install git+https://github.com/Monaka-AI/monaka.git
+    pip install monaka
 
     # 短単位解析に使う UniDic 辞書(現代書き言葉)をダウンロード(初回のみ)
     monaka download gendai

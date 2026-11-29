@@ -9,7 +9,7 @@ Monaka の解析モデルを学習する方法を説明します。学習は ``m
 
 .. code-block:: sh
 
-    pip install "monaka[train] @ git+https://github.com/Monaka-AI/monaka.git"
+    pip install "monaka[train]"
 
 学習の流れはどのモデルでも共通です。
 
