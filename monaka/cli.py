@@ -164,7 +164,7 @@ SUW2_LIST = [
     "lemma(S)",
     "meaning(S)",
     "pos(S)",
-    "sysCType(S)",
+    "sysCTypde(S)",
     "cForm(S)",
     "usage(S)",
     "pronToken(S)",
@@ -525,7 +525,7 @@ def bccwj_reader(inputfile: Path, batch: int, fields: List[str]):
 
 
 @app.command()
-def predict_bccwj(inputfile: Path, outfile: str, model_dirs: List[str], device: str="cpu", batch: int=1, buffer: int=10000, input_format: str="suw", output_format: str="bccwj"):
+def predict_bccwj(inputfile: Path, outfile: str, model_dirs: List[str], device: str="cpu", batch: int=1, buffer: int=10000, input_format: str="suw", output_format: str="bccwj", use_predicted_pos: bool=False):
     if input_format == "jsonl":
         reader = jsonl_reader(inputfile, buffer)
     elif input_format == "suw":
@@ -541,7 +541,7 @@ def predict_bccwj(inputfile: Path, outfile: str, model_dirs: List[str], device: 
             while _batch > 0:
                 try:
                     prd = EnsemblePredictor(model_dirs, device=device)
-                    outs = list(prd.predict_raw(b, output_format, _batch))
+                    outs = list(prd.predict_raw(b, output_format, _batch, use_predicted_pos=use_predicted_pos))
                     # success !
                     break
                 except RuntimeError: # CUDA out of memory
