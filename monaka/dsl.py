@@ -84,9 +84,7 @@ if not DepEncoder.is_registered(_DICT_ENCODER):
 class Token:
     """短単位語 (:py:class:`Doc` の1要素へのビュー)
 
-    Attributes:
-        doc (Doc): 所属する Doc
-        i (int): 文頭からの短単位の番号
+    ``doc`` は所属する Doc、 ``i`` は文頭からの短単位の番号。
     """
 
     __slots__ = ("doc", "i")
@@ -347,8 +345,7 @@ class Doc:
         features (List[Sequence[str]], optional): 短単位の素性 (MeCab の素性)
         text (str, optional): 文。省略時は words の連結
 
-    Attributes:
-        user_data (Dict): 独自コンポーネントなどが自由に使える領域
+    ``user_data`` (辞書) は独自コンポーネントなどが自由に使える領域。
     """
 
     def __init__(self, words: List[str], pos: Optional[List[str]] = None,

@@ -111,15 +111,14 @@ class Decoder(Registrable):
             labels (List[str]):
                 推論対象のラベルの列（1短単位あたり1ラベル）
         Returns:
-            Dict 出力は辞書形式 LUWは開始位置の場合はPOS-tag名、そうでない場合は"*"。文節は開始位置は"B"そうでなければ"I"。
-                解析対象のfieldを含んでいれば良い。
-                kwargsにメタ情報を追記でき、それらを辞書に加えることを想定している:
+            Dict: 出力は辞書形式。LUWは開始位置の場合はPOS-tag名、そうでない場合は"*"。文節は開始位置は"B"そうでなければ"I"。
+            解析対象のfieldを含んでいれば良い。
+            kwargsにメタ情報を追記でき、それらを辞書に加えることを想定している::
 
-                    {
-                        "luw": ["POS-tag or *"],
-            
-                        "chunk": ["B", "I"]
-                    }
+                {
+                    "luw": ["POS-tag or *"],
+                    "chunk": ["B", "I"]
+                }
         """
         raise NotImplementedError
 
@@ -154,7 +153,7 @@ class DepDecoder(Registrable):
 class DepJsonL(DepDecoder):
     """係り受け解析用のJSON-L データをモデル入力用に変換するコード
 
-    :py:class:`~Registrable`で呼び出す際は"jsonl"
+    :py:class:`~Registrable` で呼び出す際は"jsonl"
     """
 
     def decode(self, sent, **kwargs):
@@ -165,7 +164,7 @@ class DepJsonL(DepDecoder):
 class LUWChunkDecoder(Decoder):
     """長単位品詞・境界と文節境界をすべて一つのラベルにする方式
 
-    :py:class:`~Registrable`で呼び出す際は"LUW-Bunsetsu"
+    :py:class:`~Registrable` で呼び出す際は"LUW-Bunsetsu"
     """
 
     @staticmethod
@@ -265,7 +264,7 @@ class LUWChunkDecoder(Decoder):
 class ComainuDecoder(Decoder):
     """Comainu準拠のラベルにする方式
 
-    :py:class:`~Registrable`で呼び出す際は"comainu"
+    :py:class:`~Registrable` で呼び出す際は"comainu"
     """
 
     def decode(self, tokens: List[str], pos: List[str], labels: List[str], pos_level:int = -1, **kwargs) -> Dict:
@@ -371,7 +370,7 @@ class DepEncoder(Registrable):
 class DepPathThrough(DepEncoder):
     """そのまま(JSON-L)で出力する係り受け解析用のデコーダ
 
-    :py:class:`~Registrable`で呼び出す際は"jsonl"
+    :py:class:`~Registrable` で呼び出す際は"jsonl"
     """
 
     def encode(self, original, **kwargs):
@@ -382,7 +381,7 @@ class DepPathThrough(DepEncoder):
 class UDDepEncoder(DepEncoder):
     """UD形式に変換する係り受け解析用のデコーダ
 
-    :py:class:`~Registrable`で呼び出す際は"ud"
+    :py:class:`~Registrable` で呼び出す際は"ud"
     """
 
     def encode(self, original, **kwargs) -> str:
@@ -466,7 +465,7 @@ class UDDepEncoder(DepEncoder):
 class CabochaDepEncoder(DepEncoder):
     """CaboCha形式に変換する係り受け解析用のデコーダ
 
-    :py:class:`~Registrable`で呼び出す際は"cabocha"
+    :py:class:`~Registrable` で呼び出す際は"cabocha"
     """
 
     def encode(self, original, **kwargs):
@@ -563,7 +562,7 @@ def append_spans(data: Dict) -> Dict:
 class PassThrough(Encoder):
     """そのまま(JSON-L)で出力するデコーダ
 
-    :py:class:`~Registrable`で呼び出す際は"jsonl"
+    :py:class:`~Registrable` で呼び出す際は"jsonl"
     """
 
     def encode(self, tokens: List[str], pos: List[str], **kwargs) -> str:
@@ -589,7 +588,7 @@ class PassThrough(Encoder):
 class BunsetsuSplitter(Encoder):
     """文節区切りをするデコーダ
 
-    :py:class:`~Registrable`で呼び出す際は"bunsetsu-split"
+    :py:class:`~Registrable` で呼び出す際は"bunsetsu-split"
     """
 
     def encode(self, tokens: List[str], pos: List[str], chunk: List[str], **kwargs) -> str:
@@ -627,7 +626,7 @@ class BunsetsuSplitter(Encoder):
 class CSVEncoder(Encoder):
     """CSV出力デコーダ
 
-    :py:class:`~Registrable`で呼び出す際は"csv"
+    :py:class:`~Registrable` で呼び出す際は"csv"
     """
 
     def encode(self, tokens: List[str], pos: List[str], chunk: List[str], features: List[List[str]], **kwargs) -> str:
@@ -659,9 +658,9 @@ class CSVEncoder(Encoder):
     
 @Encoder.register("mecab")
 class MeCabEncoder(Encoder):
-    """MeCab準拠のデコーダ
+    r"""MeCab準拠のデコーダ
 
-    :py:class:`~Registrable`で呼び出す際は"mecab"
+    :py:class:`~Registrable` で呼び出す際は"mecab"
 
     Args:
         node_format (str, optional): 
@@ -707,11 +706,10 @@ class MeCabEncoder(Encoder):
         return False
     
     def format(self, fstring: str, sentence: str, m_type, token: str, p, l, c, feat: List[str], start: int)-> str:
-        """
-        フォーマットは以下
+        r"""
+        フォーマットは以下::
 
-        Examples:
-            %s	形態素種類 (0: 通常, 1: 未知語, 2:文頭, 3:文末)
+            %s	形態素種類(0: 通常, 1: 未知語, 2:文頭, 3:文末)
 
             %S	入力文
 
@@ -753,7 +751,7 @@ class MeCabEncoder(Encoder):
 
             %pP	周辺確率 (-l2 オプションを指定したときのみ有効)
 
-            %pA	blpha, forward log 確率 (-l2 オプションを指定したときのみ有効)
+            %pA	alpha,forward log 確率 (-l2 オプションを指定したときのみ有効)
 
             %pB	beta, backward log 確率 (-l2 オプションを指定したときのみ有効)
 
@@ -849,7 +847,7 @@ class MeCabEncoder(Encoder):
         output = output.replace('%lF', l.get('l_cForm', ''))
         output = output.replace('%lL', l.get('l_lemma', ''))
         output = output.replace('%l', l.get('LUW', ''))
-        output = output.replace('\s', ' ')
+        output = output.replace('\\s', ' ')
         
         for m in self.f_matcher.finditer(output):
             txt = m.group(0)
@@ -968,7 +966,7 @@ class MeCabEncoder(Encoder):
 class CaboChaEncoder(Encoder):
     """CaboCha形式に変換するデコーダ
 
-    :py:class:`~Registrable`で呼び出す際は"cabocha"
+    :py:class:`~Registrable` で呼び出す際は"cabocha"
     """
 
     def encode(self, tokens: List[str], pos: List[str], chunk: List[str],  features: List[List[str]], **kwargs) -> str:
@@ -1055,7 +1053,7 @@ class CaboChaEncoder(Encoder):
 class LUWSplitter(Encoder):
     """長単位区切りをするデコーダ
 
-    :py:class:`~Registrable`で呼び出す際は"luw-split"
+    :py:class:`~Registrable` で呼び出す際は"luw-split"
     """
 
     def encode(self, tokens: List[str], pos: List[str], chunk: List[str], **kwargs) -> str:
@@ -1381,12 +1379,13 @@ class SUWTokenizer(Registrable):
 
     def tokenize(self, sentence: str) -> Dict:
         """
-        以下のフォーマットを必ず含む結果を返す。（他にフィールドがあっても良い)
-        {
-            "sentence": "",
-            "tokens": [],
-            "pos": []
-        }
+        以下のフォーマットを必ず含む結果を返す。(他にフィールドがあっても良い)::
+
+            {
+                "sentence": "",
+                "tokens": [],
+                "pos": []
+            }
         """
         raise NotImplementedError
     

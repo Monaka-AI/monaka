@@ -1,0 +1,14 @@
+# ドキュメントのビルドに必要なパッケージ
+# (torch / transformers / fugashi などの重い依存は conf.py の autodoc_mock_imports でモックする)
+sphinx
+pydata-sphinx-theme
+# autodoc で monaka の各モジュールを import するための軽量な依存
+numpy<2.0.0
+registrable
+conllu
+typer
+rich
+prettytable
+requests
+Flask
+tqdm

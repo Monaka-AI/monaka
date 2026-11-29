@@ -45,7 +45,7 @@ class Tokenizer(Registrable):
 class AutoLMTokenizer(Tokenizer):
     """TransformersのAutoTokenizerで呼び出せるトークナイザー
 
-    :py:class:`~Registrable`で呼び出す際はauto
+    :py:class:`~Registrable` で呼び出す際はauto
 
     Args:
         name (str):
@@ -100,7 +100,7 @@ try:
     class BertMecabLMTokenizer(Tokenizer):
         """東北大BERT用の専用トークナイザ
 
-        :py:class:`~Registrable`で呼び出す際は bert-tohoku-ja
+        :py:class:`~Registrable` で呼び出す際は bert-tohoku-ja
         """
 
         def __init__(self, **kwargs) -> None:
@@ -121,7 +121,7 @@ try:
     class BertMecabLMTokenizer(Tokenizer):
         """東北大BERT(Large V2)用の専用トークナイザ
 
-        :py:class:`~Registrable`で呼び出す際は bert-tohoku-ja-unidic
+        :py:class:`~Registrable` で呼び出す際は bert-tohoku-ja-unidic
         """
 
         def __init__(self, **kwargs) -> None:
@@ -147,7 +147,7 @@ class wdict(dict):
 class WordTokenizer(Tokenizer):
     """通常の単語埋め込みを	HuggingFace Transformersのトークナイザと同じ様に見せるトークナイザ
     
-    :py:class:`~Registrable`で呼び出す際は word
+    :py:class:`~Registrable` で呼び出す際は word
 
     Args:
         pad_token (str): [PAD]トークンの文字列

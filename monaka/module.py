@@ -249,10 +249,10 @@ class MLP(nn.Module):
         r"""
         Args:
             x (~torch.Tensor):
-                特徴量の次元数が `n_in`　であるテンソル.
+                特徴量の次元数が ``n_in`` であるテンソル.
 
         Returns:
-            `n_out`次元数の特徴量を持つテンソル.
+            ``n_out`` 次元数の特徴量を持つテンソル.
         """
 
         x = self.linear(x)

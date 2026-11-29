@@ -64,7 +64,7 @@ class Trainer(Registrable):
     def evaluate(self, dataloader, device):
         raise NotImplementedError
 
-å
+
 @Trainer.register("dependency")
 class DependencyTrainer(Trainer):
     """文節係り受け学習クラス
@@ -81,7 +81,7 @@ class DependencyTrainer(Trainer):
         dataeset_options (Dict): 
             :py:class:`~monaka.dataset.ChunkDepJsonLDataset` に受け渡す設定データ
         model_name (str):
-            用いるモデル名。:py:class:`~monaka.model.LUWParserModel` の派生クラスであり、:py:class:`~Registrable`の機能を使って、クラス定義時に付与されたモデル名を指定することができる。例： "ChunkDep"
+            用いるモデル名。:py:class:`~monaka.model.LUWParserModel` の派生クラスであり、:py:class:`~Registrable` の機能を使って、クラス定義時に付与されたモデル名を指定することができる。例： "ChunkDep"
         model_config (Dict): 
             モデルに与える設定データ
         batch_size (int, optional): 
@@ -524,7 +524,7 @@ class SegmentationTrainer(Trainer):
         dataeset_options (Dict): 
             :py:class:`~monaka.dataset.LUWJsonLDataset` に受け渡す設定データ
         model_name (str):
-            用いるモデル名。:py:class:`~monaka.model.LUWParserModel` の派生クラスであり、:py:class:`~Registrable`の機能を使って、クラス定義時に付与されたモデル名を指定することができる。例： "WordTagging"
+            用いるモデル名。:py:class:`~monaka.model.LUWParserModel` の派生クラスであり、:py:class:`~Registrable` の機能を使って、クラス定義時に付与されたモデル名を指定することができる。例： "WordTagging"
         model_config (Dict): 
             モデルに与える設定データ
         batch_size (int, optional): 
@@ -846,7 +846,7 @@ class LemmaDeocderTrainer(Trainer):
         dataeset_options (Dict): 
             :py:class:`~monaka.dataset.LemmaJsonDataset` に受け渡す設定データ
         model_name (str):
-            用いるモデル名。:py:class:`~monaka.model.LUWParserModel` の派生クラスであり、:py:class:`~Registrable`の機能を使って、クラス定義時に付与されたモデル名を指定することができる。例： "WordTagging"
+            用いるモデル名。:py:class:`~monaka.model.LUWParserModel` の派生クラスであり、:py:class:`~Registrable` の機能を使って、クラス定義時に付与されたモデル名を指定することができる。例： "WordTagging"
         model_config (Dict): 
             モデルに与える設定データ
         batch_size (int, optional): 

@@ -5,10 +5,10 @@
 
 # -- Project information -----------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
-import sphinx_bootstrap_theme
 import os
 import sys
-sys.path.insert(0, os.path.abspath('../'))
+# リポジトリのルート (docs/source から2つ上) を import パスに追加して monaka パッケージを読み込む
+sys.path.insert(0, os.path.abspath('../..'))
 
 project = 'Monaka'
 copyright = '2026, Hiroaki Ozaki (Monaka.AI)'
@@ -23,6 +23,18 @@ extensions = [
     'sphinx.ext.napoleon',
 ]
 
+# autodoc 用: 重い/ネイティブ依存のパッケージはインストールせずにモックする
+# (ドキュメントのビルドに torch などを必要としないため)
+autodoc_mock_imports = [
+    "torch",
+    "transformers",
+    "fugashi",
+    "ipadic",
+    "ufal",
+    "stanza",
+]
+autodoc_member_order = "bysource"
+
 templates_path = ['_templates']
 exclude_patterns = []
 
@@ -31,16 +43,10 @@ language = 'ja'
 # -- Options for HTML output -------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#options-for-html-output
 
-#html_theme = 'book'
-#html_static_path = ['_static']
-
 html_theme = 'pydata_sphinx_theme'
-#html_theme = 'bootstrap'
-#html_theme_path = sphinx_bootstrap_theme.get_html_theme_path()
+html_title = 'Monaka'
 
 html_theme_options = {
-    'bootswatch_theme': 'simplex',
-    'bootstrap_version': '3',
     "icon_links": [
          {
              "name": "GitHub",

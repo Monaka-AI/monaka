@@ -19,7 +19,8 @@ from transformers import  AutoTokenizer
 class ChunkDepJsonLDataset(torch.utils.data.Dataset):
     """文節係り受け学習・推論用のデータセット
 
-    JsonL形式のデータセット 各行は以下:
+    JsonL形式のデータセット 各行は以下::
+
         {
             "sent_id": str      # 文ID
 
@@ -341,7 +342,8 @@ class ChunkDepJsonLDataset(torch.utils.data.Dataset):
 class LUWJsonLDataset(torch.utils.data.Dataset):
     r"""長単位解析用のデータセット
 
-    JsonL形式のデータセット 各行は以下:
+    JsonL形式のデータセット 各行は以下::
+
         {
             "sentence": str,   # 文そのもの
 
@@ -727,7 +729,8 @@ class LUWJsonLDataset(torch.utils.data.Dataset):
 class LemmaJsonDataset(torch.utils.data.Dataset):
     r"""長単位の語彙素推定用のデータセット
 
-    Json形式のデータセット: 
+    Json形式のデータセット::
+
         {
             "key (全情報)": {
 
