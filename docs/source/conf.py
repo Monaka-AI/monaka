@@ -32,6 +32,9 @@ autodoc_mock_imports = [
     "ipadic",
     "ufal",
     "stanza",
+    "mcp",
+    "anyio",
+    "uvicorn",
 ]
 autodoc_member_order = "bysource"
 

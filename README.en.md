@@ -24,6 +24,7 @@ Optional features are installed with extras:
 | extra | for |
 |-------|-----|
 | `dep` | Bunsetsu dependency parsing (`ufal.chu_liu_edmonds`) |
+| `mcp` | MCP server `monaka_mcp` (Python 3.10+) |
 | `train` | training models with `monaka_train` |
 | `doc` | building the documentation |
 
@@ -255,6 +256,50 @@ http://127.0.0.1:5000/model/all_in_one/dic/wabun/parse
 
 Please see scripts/monaka_client.sh for more detail.
 
+
+## MCP server
+Monaka can also run as an [MCP](https://modelcontextprotocol.io/) server, so that Claude and other MCP clients can call it as tools.
+It requires Python 3.10 or later and the `mcp` extra:
+```sh
+pip install "monaka[mcp,dep]"
+```
+
+| tool | what it does | output |
+|------|--------------|--------|
+| `segment_bunsetsu` | Bunsetsu segmentation | one sentence per line, separated by spaces / JSON |
+| `segment_luw` | LUW segmentation with POS | `LUW/POS` separated by spaces / JSON |
+| `parse` | Bunsetsu dependency parsing | CaboCha format / JSON |
+| `list_dictionaries` | List the period-specific UniDic dictionaries | JSON |
+
+Every analysis tool takes `text`, `dic` (UniDic dictionary name, default `gendai`) and `output_format`.
+Long text is split into sentences on line breaks and `。．！？!?` (not inside brackets such as 「」).
+`parse` needs a dependency model (`--dep-model` or `MONAKA_MCP_DEP_MODEL`).
+
+Use it locally from Claude Code (stdio):
+```sh
+claude mcp add monaka -- monaka_mcp --dep-model <dependency model>
+```
+
+Or from Claude Desktop (`claude_desktop_config.json`):
+```json
+{
+  "mcpServers": {
+    "monaka": {"command": "monaka_mcp", "args": ["--dep-model", "<dependency model>"]}
+  }
+}
+```
+
+Serve it over HTTP (Streamable HTTP, endpoint `/mcp`, port from `--port` or `PORT`), e.g. on Cloud Run:
+```sh
+MONAKA_MCP_API_KEYS=<key> monaka_mcp --transport streamable-http --host 0.0.0.0 --dep-model <dependency model> --preload
+claude mcp add --transport http monaka https://<host>/mcp --header "Authorization: Bearer <key>"
+```
+
+Main settings (environment variables): `MONAKA_MCP_MODEL` (default `bccwj_core_bigbird`), `MONAKA_MCP_DEP_MODEL`,
+`MONAKA_MCP_DEVICE`, `MONAKA_MCP_DICTIONARIES` (allowed dictionaries), `MONAKA_MCP_MAX_CHARS` (5000),
+`MONAKA_MCP_MAX_SENTENCES` (100), `MONAKA_MCP_MAX_SENTENCE_CHARS` (300), `MONAKA_MCP_TIMEOUT` (60 sec) and
+`MONAKA_MCP_API_KEYS` (if set, HTTP requests need `Authorization: Bearer <key>` or `X-API-Key: <key>`).
+See `docs/source/06_mcp.rst` for details.
 
 ## Model download
 

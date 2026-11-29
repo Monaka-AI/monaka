@@ -38,6 +38,8 @@ dependencies = [
 [project.optional-dependencies]
 # 文節係り受け解析 (monaka.dsl の "dependency" コンポーネント、DepPredictor)
 dep = ["ufal.chu_liu_edmonds"]
+# MCP サーバー (monaka_mcp)
+mcp = ["mcp>=1.10", "uvicorn"]
 # モデル学習 (monaka_train)
 train = ["tensorboard", "tqdm"]
 # ドキュメントのビルド
@@ -52,6 +54,7 @@ Tracker = "https://github.com/Monaka-AI/monaka/issues"
 monaka = "monaka.cli:app"
 monaka_train = "monaka.train_cli:app"
 monaka_server = "monaka.server:cmd"
+monaka_mcp = "monaka.mcpserver:main"
 
 [tool.setuptools.dynamic]
 version = { attr = "monaka.__version__" }

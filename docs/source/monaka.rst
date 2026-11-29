@@ -101,6 +101,13 @@ monaka.dsl module
 ..    :undoc-members:
 ..    :show-inheritance:
 
+monaka.mcpserver module
+=======================
+
+.. automodule:: monaka.mcpserver
+   :members: split_sentences, to_cabocha, record_usage, available_dictionaries, Settings, Engine, APIKeyMiddleware, http_app, main
+   :show-inheritance:
+
 monaka.tokenizer module
 =======================
 
