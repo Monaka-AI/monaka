@@ -40,6 +40,46 @@ from monaka.mylogging import logger
 BASE_DIR = os.path.abspath(os.path.dirname(__file__)) # monaka dir
 RESC_DIR = os.path.join(BASE_DIR, "resource") # monaka/resource dir
 
+DIC_DIR_ENV = "MONAKA_DIC_DIR" # UniDic 辞書置き場を指定する環境変数
+MODEL_DIR_ENV = "MONAKA_MODEL_DIR" # 解析モデル置き場を指定する環境変数
+
+
+def get_dic_dir(dic_dir: Optional[str] = None) -> str:
+    """UniDic 辞書置き場を返す
+
+    優先順位: 引数 dic_dir > 環境変数 MONAKA_DIC_DIR > monaka/resource
+    """
+    return os.path.abspath(os.path.expanduser(dic_dir or os.environ.get(DIC_DIR_ENV) or RESC_DIR))
+
+
+def get_model_dir(model_dir: Optional[str] = None) -> str:
+    """解析モデル置き場を返す
+
+    優先順位: 引数 model_dir > 環境変数 MONAKA_MODEL_DIR > monaka/resource
+    """
+    return os.path.abspath(os.path.expanduser(model_dir or os.environ.get(MODEL_DIR_ENV) or RESC_DIR))
+
+
+def _is_mecab_dic(path: str) -> bool:
+    return os.path.isfile(os.path.join(path, "sys.dic")) or os.path.isfile(os.path.join(path, "dicrc"))
+
+
+def resolve_dic(dic: str, dic_dir: Optional[str] = None) -> str:
+    """辞書名 (または辞書へのパス) から MeCab 辞書フォルダへのパスを返す
+
+    以下の順に探す:
+        1. dic 自体が辞書フォルダへのパスの場合はそれ
+        2. 辞書置き場 (:py:func:`get_dic_dir`) / dic
+        3. monaka/resource / dic (従来の置き場)
+    """
+    candidates = [os.path.expanduser(dic), os.path.join(get_dic_dir(dic_dir), dic), os.path.join(RESC_DIR, dic)]
+    for c in candidates:
+        if os.path.isdir(c) and _is_mecab_dic(c):
+            return os.path.abspath(c)
+    raise FileNotFoundError(
+        f"UniDic dictionary '{dic}' is not found in {get_dic_dir(dic_dir)}. "
+        f"Run `monaka download {dic}` or specify the dictionary directory with --dic-dir or ${DIC_DIR_ENV}.")
+
 
 class Decoder(Registrable):
     """入力データを使用可能なデータに変換するコードの基底クラス
@@ -1356,15 +1396,19 @@ class MecabSUWTokenizer(SUWTokenizer):
 
     def __init__(self, 
         dic: Optional[str] = "gendai", dic_path: Optional[str]=None) -> None:
+        """
+        Args:
+            dic (str, optional): 辞書名、または辞書フォルダへのパス. Defaults to "gendai".
+            dic_path (str, optional): 辞書置き場. None の場合は環境変数 MONAKA_DIC_DIR、
+                未設定なら monaka/resource. Defaults to None.
+        """
         super().__init__()
-        if dic_path is None:
-            dic_path = RESC_DIR
-        dicdir = os.path.join(dic_path, dic)
-        mecabrc = os.path.join(RESC_DIR, "mecabrc")
-        mecab_option = f"-r {mecabrc} -d {dicdir}"
         if dic == 'ipadic':
             self.mecab = fugashi.GenericTagger(ipadic.MECAB_ARGS)
         else:
+            dicdir = resolve_dic(dic, dic_path)
+            mecabrc = os.path.join(RESC_DIR, "mecabrc")
+            mecab_option = f"-r {mecabrc} -d {dicdir}"
             self.mecab = fugashi.GenericTagger(mecab_option)
 
     @staticmethod

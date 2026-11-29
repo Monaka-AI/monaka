@@ -84,6 +84,14 @@ monaka.predictor module
    :undoc-members:
    :show-inheritance:
 
+monaka.dsl module
+=================
+
+.. automodule:: monaka.dsl
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 .. 
 .. monaka.server module
 .. --------------------

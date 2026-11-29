@@ -29,10 +29,39 @@ Available dictionaries: (x/y means y is alternative of x.)
 | 70_waka | 和歌 |
 | 80_kansai_hougen | 関西方言 |
 
+Dictionaries are stored in the dictionary directory (`monaka/resource` by default; see [Dictionary and model directories](#dictionary-and-model-directories)).
+You can also use a UniDic dictionary that is already installed on your system by passing its path to `--dic`:
+```sh
+monaka parse {model} 今日はいい天気ですね --dic /usr/local/lib/mecab/dic/unidic
+```
+
+### Dictionary and model directories
+
+The directories for UniDic dictionaries and Monaka models can be changed with environment variables or command options.
+The priority is: command option > environment variable > `monaka/resource` (default).
+
+| target | option | environment variable | default |
+|--------|--------|----------------------|---------|
+| UniDic dictionaries | `--dic-dir` | `MONAKA_DIC_DIR` | `monaka/resource` |
+| Monaka models | `--model-dir` | `MONAKA_MODEL_DIR` | `monaka/resource` |
+
+For example, to keep dictionaries in a shared MeCab dictionary directory:
+```sh
+export MONAKA_DIC_DIR=/usr/local/lib/mecab/dic
+monaka download wabun          # -> /usr/local/lib/mecab/dic/wabun
+monaka parse {model} 今は昔竹取の翁といふものありけり --dic wabun
+```
+
+`--dic` accepts either a dictionary name in the dictionary directory or a path to a dictionary directory.
+Dictionaries and models that were installed in `monaka/resource` are still found after you change the directories.
+
 Then, call parse command:
 ```sh
 monaka parse {model} 今日はいい天気ですね
 ```
+
+`{model}` is either a model name (e.g. `bccwj_core_bigbird`) or a path to a model directory.
+A model name that is not installed yet is downloaded automatically from GitHub (see [Model download](#model-download)).
 
 output:
 ```json
@@ -111,8 +140,64 @@ monaka parse {model} 今日はいい天気ですね --output-format mecab --node
 | %b     | Bunsetsu boundary flag |
 | %l     | LUW PoS tag |
 
+## Python API (pipeline DSL)
+
+`monaka.dsl` provides a spaCy-like pipeline for SUW (short unit word), LUW (long unit word), Bunsetsu and Bunsetsu dependency analysis.
+
+```python
+import monaka.dsl as monaka
+
+nlp = monaka.load("bccwj_core_bigbird", dic="gendai")   # MeCab + UniDic -> "luw" component
+doc = nlp("今日はいい天気ですね")
+
+for token in doc:                       # SUW
+    print(token.text, token.pos, token.lemma, token.reading)
+for luw in doc.luws:                    # LUW
+    print(luw.text, luw.pos)
+print([b.text for b in doc.bunsetsu])   # Bunsetsu: ['今日は', 'いい', '天気ですね']
+print(doc.to_table())                   # all annotations as a table
+```
+
+Add components to a pipeline (`dependency` and `luw_lemma` require their own trained models):
+```python
+nlp = monaka.Pipeline(dic="wabun", device="0")         # UniDic for Heian Japanese, GPU 0
+nlp.add_pipe("luw", model="heian_all_bigbird")          # LUW and Bunsetsu
+nlp.add_pipe("dependency", model="/path/to/dep_model")  # Bunsetsu dependency
+
+doc = nlp("今は昔竹取の翁といふものありけり")
+for b in doc.bunsetsu:
+    print(b.text, "->", b.head.text if b.head else "ROOT", b.dep)
+```
+
+Process many sentences in batches and write them in any `--output-format`:
+```python
+for doc in nlp.pipe(sentences, batch_size=64):
+    print(doc.format("mecab", node_format="%m\t%l\t%b\n"))
+    # doc.format("conllu"), doc.to_json(), Doc.from_json(...) are also available
+```
+
+Custom components are functions (or `monaka.Component` subclasses) that take and return a `Doc`:
+```python
+@monaka.component("noun_luws")
+def noun_luws(doc):
+    doc.user_data["nouns"] = [l.text for l in doc.luws if l.pos.startswith("名詞")]
+    return doc
+
+nlp.add_pipe("noun_luws", after="luw")
+```
+
+| component | description | main arguments |
+|-----------|-------------|----------------|
+| `luw` | LUW boundary/PoS and Bunsetsu boundary (ensemble of models supported) | `model`, `device`, `batch_size`, `model_dir` |
+| `dependency` | Bunsetsu dependency (place after `luw`) | `model`, `device`, `batch_size`, `left2right` |
+| `luw_lemma` | LUW lemma (place after `luw`) | `model`, `device`, `min_suws` |
+
+Model names are resolved (and downloaded) in the same way as the `monaka` command, and
+`dic_dir` / `model_dir` (or `MONAKA_DIC_DIR` / `MONAKA_MODEL_DIR`) are respected.
+See `docs/source/04_dsl.rst` for details.
+
 ## Server
-You can start parsing server
+You can start parsing server (`--model-dir` and `--dic-dir`, or `MONAKA_MODEL_DIR` and `MONAKA_DIC_DIR`, are also available)
 ```sh
 monaka_server
 
@@ -145,7 +230,37 @@ Please see scripts/monaka_client.sh for more detail.
 
 ## Model download
 
-The author will provide trained model upon a request. Please contact the author.
+Trained models are published at https://github.com/Monaka-AI/datastore .
+List available and installed models:
+```sh
+monaka models
+```
+
+Download a model in advance (models are stored in `<model directory>/<model name>`; the model directory is `monaka/resource` by default and can be changed with `--model-dir` or `MONAKA_MODEL_DIR`):
+```sh
+monaka download bccwj_core_bigbird
+```
+Use `--force` to download a model again.
+You can skip this step: `monaka parse` and `monaka predict` download a model automatically when it is not installed.
+
+Available models:
+| name | description | License |
+|------|-------------|---------|
+| bccwj_core_bigbird | nlp-waseda/bigbird-base-japanese trained on BCCWJ1 core data. Ensemble of the three cross-validation models `bccwj_core_bigbird_cv0`, `_cv1` and `_cv2` (each can also be used alone). BCCWJ2 official model. | Apache License 2.0 |
+| modern_kamrakura_PB_modern_bigbird | nlp-waseda/bigbird-base-japanese trained on CHJ Meiroku-zasshi (Meiji period). Sample release. | Apache License 2.0 |
+
+See the datastore repository for the latest list.
+
+### Ensemble
+
+`parse` and `predict` average the outputs of multiple models (ensemble).
+A model whose directory contains several sub-models (e.g. `cv_0`, `cv_1`, ...) is ensembled automatically.
+You can also combine models explicitly with a comma-separated list of names or paths:
+```sh
+monaka parse bccwj_core_bigbird_cv0,bccwj_core_bigbird_cv1 今日はいい天気ですね
+monaka predict bccwj_core_bigbird input.jsonl --device 0
+```
+The input of `predict` is a JSON-L file in which each line has a `"sentence"` field.
 
 ## Training monaka model
 

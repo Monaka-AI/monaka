@@ -5,6 +5,7 @@ import csv
 import sys
 import copy
 import urllib.parse
+import urllib.error
 import typer
 import json
 import torch
@@ -17,9 +18,15 @@ from typing import List, Optional, Union
 from rich.progress import Progress
 from prettytable import PrettyTable
 from monaka.predictor import Predictor, LemmaPredictor, DepPredictor, EnsemblePredictor, RESC_DIR, Encoder, Decoder
+from monaka.predictor import DIC_DIR_ENV, MODEL_DIR_ENV, get_dic_dir, get_model_dir, _is_mecab_dic
 from monaka.metric import SpanBasedMetricReporter
 
 app = typer.Typer(pretty_exceptions_show_locals=False)
+
+DIC_DIR_OPTION = typer.Option(None, "--dic-dir", envvar=DIC_DIR_ENV,
+                              help="UniDic 辞書置き場。未指定時は環境変数 MONAKA_DIC_DIR、それもなければ monaka/resource")
+MODEL_DIR_OPTION = typer.Option(None, "--model-dir", envvar=MODEL_DIR_ENV,
+                                help="解析モデル置き場。未指定時は環境変数 MONAKA_MODEL_DIR、それもなければ monaka/resource")
 
 class DownloadType(str, enum.Enum):
     UniDic = "unidic"
@@ -53,6 +60,17 @@ UNIDIC_URLS = {
 MODEL_URL = "https://chamame.ninjal.ac.jp/chamame-monaka/"
 MODEL_URLS = {
     "all_in_one": MODEL_URL + "all_in_one.zip"
+}
+
+# GitHub 上の学習済みモデル置き場 (Git LFS で tar.gz を管理)
+GITHUB_MODEL_REPO = "Monaka-AI/datastore"
+GITHUB_MODEL_BRANCH = "main"
+GITHUB_MODEL_API = f"https://api.github.com/repos/{GITHUB_MODEL_REPO}/contents/?ref={GITHUB_MODEL_BRANCH}"
+GITHUB_MODEL_MEDIA = f"https://media.githubusercontent.com/media/{GITHUB_MODEL_REPO}/{GITHUB_MODEL_BRANCH}/"
+GITHUB_MODEL_SUFFIX = ".tar.gz"
+# 複数アーカイブからなるアンサンブル用モデル群
+GITHUB_MODEL_GROUPS = {
+    "bccwj_core_bigbird": ["bccwj_core_bigbird_cv0", "bccwj_core_bigbird_cv1", "bccwj_core_bigbird_cv2"],
 }
 BCPEXPORT_LIST = [
     "corpusName(S)",
@@ -185,99 +203,279 @@ SUW2_LIST = [
 
 prv = 0
 
+
+def _urlretrieve_with_progress(url: str, dest_dir: str, desc: str = "Downloading...") -> str:
+    """進捗バーを表示しながら url を dest_dir 内の一時ファイルにダウンロードし、そのパスを返す
+
+    システムの一時フォルダではなく保存先と同じ場所に置くことで、容量の不足や
+    ボリューム間の移動を避ける。失敗した場合は途中までのファイルを削除する。
+    """
+    import urllib.request
+    global prv
+    prv = 0
+    os.makedirs(dest_dir, exist_ok=True)
+    fname = os.path.join(dest_dir, ".download-" + os.path.basename(urllib.parse.urlparse(url).path))
+    with Progress() as progress:
+        task = progress.add_task(f"[red]{desc}", total=1000)
+        def _progress(block_count: int, block_size: int, total_size: int):
+            global prv
+            if total_size <= 0:
+                return
+            size = block_size * block_count
+            val = min(int(size/total_size*1000), 1000)
+            progress.update(task, advance=val - prv)
+            prv = val
+        try:
+            fstr, _ = urllib.request.urlretrieve(url, fname, reporthook=_progress)
+        except BaseException:
+            if os.path.exists(fname):
+                os.remove(fname)
+            raise
+    return fstr
+
+
+def list_github_models() -> List[str]:
+    """GitHub のモデルリポジトリで公開されているモデル名(アーカイブ名)の一覧を返す"""
+    r = requests.get(GITHUB_MODEL_API, timeout=30)
+    r.raise_for_status()
+    return sorted(d["name"][:-len(GITHUB_MODEL_SUFFIX)] for d in r.json()
+                  if d.get("type") == "file" and d["name"].endswith(GITHUB_MODEL_SUFFIX))
+
+
+def _safe_extract_tar(tar_path: str, dest: str):
+    import tarfile
+    with tarfile.open(tar_path) as t:
+        if hasattr(tarfile, "data_filter"):
+            t.extractall(dest, filter="data")
+        else:
+            root = os.path.realpath(dest)
+            for m in t.getmembers():
+                target = os.path.realpath(os.path.join(dest, m.name))
+                if not (target == root or target.startswith(root + os.sep)) or m.issym() or m.islnk():
+                    raise RuntimeError(f"unsafe path in archive: {m.name}")
+            t.extractall(dest)
+
+
+def download_github_model(name: str, force: bool = False, model_dir: Optional[str] = None) -> List[str]:
+    """GitHub からモデルをダウンロードしてモデル置き場/<name> に展開する
+
+    name がモデル群 (例: bccwj_core_bigbird) の場合は、構成する全モデルを取得する。
+    モデル置き場は :py:func:`~monaka.predictor.get_model_dir` で決まる。
+
+    Returns:
+        List[str]: 展開したモデルフォルダのリスト
+    """
+    import glob
+    import shutil
+
+    if name in GITHUB_MODEL_GROUPS:
+        res = list()
+        for member in GITHUB_MODEL_GROUPS[name]:
+            res.extend(download_github_model(member, force=force, model_dir=model_dir))
+        return res
+
+    base_dir = get_model_dir(model_dir)
+    os.makedirs(base_dir, exist_ok=True)
+    target_dir = os.path.join(base_dir, name)
+    if os.path.isdir(target_dir) and not force:
+        print(f"model {name} is already installed at {target_dir}", file=sys.stderr)
+        return [target_dir]
+
+    url = GITHUB_MODEL_MEDIA + name + GITHUB_MODEL_SUFFIX
+    print(f"Downloading {name} model from https://github.com/{GITHUB_MODEL_REPO} ...", file=sys.stderr)
+    try:
+        fstr = _urlretrieve_with_progress(url, base_dir)
+    except urllib.error.HTTPError as e:
+        raise typer.BadParameter(f"model {name} is not found on https://github.com/{GITHUB_MODEL_REPO} ({e})")
+
+    temp_path = os.path.join(base_dir, ".temporary")
+    if os.path.exists(temp_path):
+        shutil.rmtree(temp_path)
+    print(f"Extracting {name} model...", file=sys.stderr)
+    try:
+        _safe_extract_tar(fstr, temp_path)
+    finally:
+        os.remove(fstr)
+
+    if os.path.exists(target_dir):
+        shutil.rmtree(target_dir)
+    extracted = [p for p in glob.glob(os.path.join(temp_path, "*")) if not os.path.basename(p).startswith(".")]
+    if len(extracted) == 1 and os.path.isdir(extracted[0]):
+        shutil.move(extracted[0], target_dir)
+        shutil.rmtree(temp_path)
+    else:
+        shutil.move(temp_path, target_dir)
+    return [target_dir]
+
+
+def find_model_dirs(path: str) -> List[str]:
+    """path 以下にある学習済みモデルフォルダ(config.json を含むフォルダ)を返す
+
+    path 自体がモデルフォルダならそれを、交差検定 (cv_0, cv_1, ...) のように
+    サブフォルダにモデルがある場合はそれらすべてを返す。
+    """
+    if os.path.isfile(os.path.join(path, "config.json")):
+        return [path]
+    import glob
+    dirs = sorted(os.path.dirname(c) for c in glob.glob(os.path.join(path, "*", "config.json")))
+    if len(dirs) == 0:
+        raise typer.BadParameter(f"no model (config.json) is found in {path}")
+    return dirs
+
+
+def resolve_model_dirs(model: str, auto_download: bool = True, model_dir: Optional[str] = None) -> List[str]:
+    """モデル指定をモデルフォルダのリストに変換する
+
+    model はカンマ区切りで複数指定でき、各要素は以下のいずれか:
+        * ローカルのモデルフォルダへのパス
+        * インストール済み、もしくは GitHub で公開されているモデル名
+          (未インストールの場合は auto_download=True なら自動でダウンロード)
+
+    モデル名は、モデル置き場 (model_dir > 環境変数 MONAKA_MODEL_DIR > monaka/resource)、
+    従来の置き場 monaka/resource の順に探す。
+    """
+    base_dir = get_model_dir(model_dir)
+    res = list()
+    for m in [x.strip() for x in model.split(",") if x.strip()]:
+        if os.path.isdir(m):
+            res.extend(find_model_dirs(m))
+            continue
+        members = GITHUB_MODEL_GROUPS.get(m, [m])
+        for member in members:
+            local = os.path.join(base_dir, member)
+            if not os.path.isdir(local) and os.path.isdir(os.path.join(RESC_DIR, member)):
+                local = os.path.join(RESC_DIR, member)
+            if not os.path.isdir(local):
+                if member in MODEL_URLS:
+                    raise typer.BadParameter(f"model {member} is not installed. run `monaka download {member}` first.")
+                if not auto_download:
+                    raise typer.BadParameter(f"model {member} is not found. run `monaka download {member}` first.")
+                download_github_model(member, model_dir=base_dir)
+            res.extend(find_model_dirs(local))
+    if len(res) == 0:
+        raise typer.BadParameter("no model is specified")
+    return res
+
+
 class OutputFormat(str, enum.Enum):
     json = "json"
     pretty = "pretty"
 
 @app.command()
-def download(target: str, dtype: DownloadType = typer.Option(DownloadType.UniDic, case_sensitive=False)):
+def download(target: str, dtype: DownloadType = typer.Option(DownloadType.UniDic, case_sensitive=False),
+             force: bool = typer.Option(False, help="既にインストール済みでも再ダウンロードする"),
+             dic_dir: Optional[str] = DIC_DIR_OPTION,
+             model_dir: Optional[str] = MODEL_DIR_OPTION):
+    """UniDic 辞書、または学習済みモデルをダウンロードする
 
-    import urllib.request
+    target には UniDic の辞書名 (gendai, wabun など) か、モデル名を指定する。
+    辞書は辞書置き場 (--dic-dir) に、モデルはモデル置き場 (--model-dir) に保存する。
+    モデルは https://github.com/Monaka-AI/datastore から取得する (一覧は `monaka models`)。
+    """
+
     import zipfile
     import glob
     import shutil
-    global prv
 
-    if dtype == DownloadType.UniDic:
-        if target not in UNIDIC_URLS and target not in MODEL_URLS:
-            print(f"target: {target} is not in the UniDic  dictionary name list or model names.", file=sys.stderr)
-        elif target in UNIDIC_URLS:
-            print(f"Downloading {target} UniDic dictionary...")
-            url = UNIDIC_URLS[target]
-            prv = 0
-            #with typer.progressbar(length=1000, width=64, color=True) as pbar:
-            with Progress() as progress:
-                task = progress.add_task("[red]Downloading...", total=1000)
-                def _progress(block_count: int, block_size: int, total_size: int):
-                    global prv
-                    size = block_size * block_count
-                    val = int(size/total_size*1000)
-                    progress.update(task, advance=val - prv)
-                    prv = val
-                fstr, msg = urllib.request.urlretrieve(url, reporthook=_progress)
-            temp_path = os.path.join(RESC_DIR,".temporary")
+    if target in UNIDIC_URLS:
+        print(f"Downloading {target} UniDic dictionary...")
+        base_dir = get_dic_dir(dic_dir)
+        os.makedirs(base_dir, exist_ok=True)
+        fstr = _urlretrieve_with_progress(UNIDIC_URLS[target], base_dir)
+        temp_path = os.path.join(base_dir,".temporary")
 
-            print(f"Extracting {target} UniDic dictionary...")
-            with zipfile.ZipFile(fstr) as z:
-                z.extractall(temp_path)
+        print(f"Extracting {target} UniDic dictionary...")
+        with zipfile.ZipFile(fstr) as z:
+            z.extractall(temp_path)
 
-            target_dir = os.path.join(RESC_DIR, target)
-            if os.path.exists(target_dir):
-                shutil.rmtree(target_dir)
-            extracted = glob.glob(os.path.join(temp_path, "*"))
-            if len(extracted) == 1: # extracted as directory
-                os.rename(extracted[0], target_dir)
-                os.rmdir(temp_path)
-            else:
-                os.rename(temp_path, target_dir)
-            
-            dicrc = os.path.join(target_dir, "dicrc")
-            if not os.path.isfile(dicrc):
-                shutil.copy(os.path.join(target_dir, ".dicrc"), dicrc)
-        elif target in MODEL_URLS:
-            print(f"Downloading {target} UniDic dictionary...")
-            url = MODEL_URLS[target]
-            prv = 0
-            #with typer.progressbar(length=1000, width=64, color=True) as pbar:
-            with Progress() as progress:
-                task = progress.add_task("[red]Downloading...", total=1000)
-                def _progress(block_count: int, block_size: int, total_size: int):
-                    global prv
-                    size = block_size * block_count
-                    val = int(size/total_size*1000)
-                    progress.update(task, advance=val - prv)
-                    prv = val
-                fstr, msg = urllib.request.urlretrieve(url, reporthook=_progress)
-            temp_path = os.path.join(RESC_DIR,".temporary")
-
-            print(f"Extracting {target} the model...")
-            with zipfile.ZipFile(fstr) as z:
-                z.extractall(temp_path)
-
-            target_dir = os.path.join(RESC_DIR, target)
-            if os.path.exists(target_dir):
-                shutil.rmtree(target_dir)
-            extracted = glob.glob(os.path.join(temp_path, "*"))
-            if len(extracted) == 1: # extracted as directory
-                os.rename(extracted[0], target_dir)
-                os.rmdir(temp_path)
-            else:
-                os.rename(temp_path, target_dir)
+        target_dir = os.path.join(base_dir, target)
+        if os.path.exists(target_dir):
+            shutil.rmtree(target_dir)
+        extracted = glob.glob(os.path.join(temp_path, "*"))
+        if len(extracted) == 1: # extracted as directory
+            os.rename(extracted[0], target_dir)
+            os.rmdir(temp_path)
         else:
-            pass
+            os.rename(temp_path, target_dir)
+        os.remove(fstr)
+
+        dicrc = os.path.join(target_dir, "dicrc")
+        if not os.path.isfile(dicrc):
+            shutil.copy(os.path.join(target_dir, ".dicrc"), dicrc)
+        print(f"installed: {target_dir}")
+    elif target in MODEL_URLS:
+        print(f"Downloading {target} model...")
+        base_dir = get_model_dir(model_dir)
+        os.makedirs(base_dir, exist_ok=True)
+        fstr = _urlretrieve_with_progress(MODEL_URLS[target], base_dir)
+        temp_path = os.path.join(base_dir,".temporary")
+
+        print(f"Extracting {target} the model...")
+        with zipfile.ZipFile(fstr) as z:
+            z.extractall(temp_path)
+
+        target_dir = os.path.join(base_dir, target)
+        if os.path.exists(target_dir):
+            shutil.rmtree(target_dir)
+        extracted = glob.glob(os.path.join(temp_path, "*"))
+        if len(extracted) == 1: # extracted as directory
+            os.rename(extracted[0], target_dir)
+            os.rmdir(temp_path)
+        else:
+            os.rename(temp_path, target_dir)
+        os.remove(fstr)
+        print(f"installed: {target_dir}")
+    else:
+        # GitHub で公開されているモデル
+        for d in download_github_model(target, force=force, model_dir=model_dir):
+            print(f"installed: {d}")
 
 
 @app.command()
-def parse(model_dir: str, inputs: List[str], device: str="cpu", batch: int=8, output_format: str="jsonl",
+def models(model_dir: Optional[str] = MODEL_DIR_OPTION):
+    """ダウンロード可能なモデルとインストール済みモデルを表示する"""
+    base_dir = get_model_dir(model_dir)
+    installed = set()
+    for d in {base_dir, RESC_DIR}:
+        if not os.path.isdir(d):
+            continue
+        installed |= {n for n in os.listdir(d)
+                      if not n.startswith(".") and n not in UNIDIC_URLS
+                      and os.path.isdir(os.path.join(d, n)) and not _is_mecab_dic(os.path.join(d, n))}
+    print(f"model directory: {base_dir}")
+    try:
+        remote = list_github_models()
+    except Exception as e:
+        print(f"failed to fetch model list from https://github.com/{GITHUB_MODEL_REPO}: {e}", file=sys.stderr)
+        remote = list()
+
+    table = PrettyTable(field_names=["model", "installed", "members"])
+    table.align = "l"
+    for g, members in GITHUB_MODEL_GROUPS.items():
+        table.add_row([g, "yes" if all(m in installed for m in members) else "no", ",".join(members)])
+    for name in sorted(set(remote) | set(installed) | set(MODEL_URLS)):
+        table.add_row([name, "yes" if name in installed else "no", ""])
+    print(table)
+
+
+@app.command()
+def parse(model: str, inputs: List[str], device: str="cpu", batch: int=8, output_format: str="jsonl",
           tokenizer: str="mecab", dic: str="gendai", 
           node_format: str='%m\t%f[9]\t%f[6]\t%f[7]\t%F-[0,1,2,3]\t%f[4]\t%f[5]\t%f[13]\t%l\t%b\n',
           unk_format: str='%m\t%m\t%m\t%m\tUNK\t%f[4]\t%f[5]\t\n',
           eos_format: str='EOS\n',
-          bos_format: str=''
+          bos_format: str='',
+          dic_dir: Optional[str] = DIC_DIR_OPTION,
+          model_dir_root: Optional[str] = MODEL_DIR_OPTION,
           ):
-    if model_dir in MODEL_URLS:
-        model_dir = os.path.join(RESC_DIR, model_dir)
-    predictor = Predictor(model_dir=model_dir)
+    """文(または文が1行ずつ書かれたファイル)を解析する
+
+    MODEL にはモデルフォルダへのパス、もしくはモデル名 (例: bccwj_core_bigbird) を指定する。
+    カンマ区切りで複数指定するとアンサンブルして推論する。モデル名が未インストールの場合は
+    https://github.com/Monaka-AI/datastore からモデル置き場 (--model-dir) に自動でダウンロードする。
+    --dic には辞書名 (辞書置き場 --dic-dir 内のフォルダ名) か、辞書フォルダへのパスを指定する。
+    """
+    predictor = EnsemblePredictor(resolve_model_dirs(model, model_dir=model_dir_root), device=device)
     if len(inputs) == 1 and os.path.exists(inputs[0]):
         with open(inputs[0]) as f:
             inputs_ = [line.strip() for line in f]
@@ -293,7 +491,7 @@ def parse(model_dir: str, inputs: List[str], device: str="cpu", batch: int=8, ou
         inps.append(inp)
         meta.append(m)
         m = list()
-    for m, r in zip(meta, predictor.predict(inps, suw_tokenizer=tokenizer, suw_tokenizer_option={"dic": dic}, device=device, batch_size=batch, encoder_name=output_format, node_format=node_format, unk_format=unk_format, eos_format=eos_format, bos_format=bos_format)):
+    for m, r in zip(meta, predictor.predict(inps, suw_tokenizer=tokenizer, suw_tokenizer_option={"dic": dic, "dic_path": dic_dir}, batch_size=batch, encoder_name=output_format, node_format=node_format, unk_format=unk_format, eos_format=eos_format, bos_format=bos_format)):
         if len(m) > 0:
             print('\n'.join(m))
         print(r.rstrip())
@@ -304,7 +502,7 @@ def request(inputs: List[str], model: str="all_in_one", server:str="http://127.0
           node_format: str='%m\t%f[9]\t%f[6]\t%f[7]\t%F-[0,1,2,3]\t%f[4]\t%f[5]\t%f[13]\t%f[26]\t%f[27]\t%f[28]\n',
           unk_format: str='%m\t%m\t%m\t%m\tUNK\t%f[4]\t%f[5]\t\n',
           eos_format: str='EOS\n',
-          bos_format: str=''
+          bos_format: str='',
     ):
     url = urllib.parse.urljoin(server, f"/model/{model}/dic/{dic}/parse")
     #print(url, file=sys.stderr)
@@ -322,17 +520,26 @@ def request(inputs: List[str], model: str="all_in_one", server:str="http://127.0
 
 
 @app.command()
-def predict(model_dir: Path, input_file: Path, device: str="cpu", batch: int=8, output_format: str="jsonl",
+def predict(model: str, input_file: Path, device: str="cpu", batch: int=8, output_format: str="jsonl",
           tokenizer: str="mecab", dic: str="gendai", 
           node_format: str='%m\t%f[9]\t%f[6]\t%f[7]\t%F-[0,1,2,3]\t%f[4]\t%f[5]\t%f[13]\t%f[27]\t%f[28]\n',
           unk_format: str='%m\t%m\t%m\t%m\tUNK\t%f[4]\t%f[5]\t\n',
           eos_format: str='EOS\n',
-          bos_format: str=''
+          bos_format: str='',
+          dic_dir: Optional[str] = DIC_DIR_OPTION,
+          model_dir_root: Optional[str] = MODEL_DIR_OPTION,
           ):
+    """{"sentence": ...} 形式の JSONL ファイルを解析する
+
+    MODEL にはモデルフォルダへのパス、もしくはモデル名 (例: bccwj_core_bigbird) を指定する。
+    カンマ区切りで複数指定するとアンサンブルして推論する。モデル名が未インストールの場合は
+    https://github.com/Monaka-AI/datastore からモデル置き場 (--model-dir) に自動でダウンロードする。
+    --dic には辞書名 (辞書置き場 --dic-dir 内のフォルダ名) か、辞書フォルダへのパスを指定する。
+    """
     with open(input_file) as f:
         inputs = [json.loads(line)["sentence"] for line in f]
-    predictor = Predictor(model_dir=model_dir)
-    for r in predictor.predict(inputs, suw_tokenizer=tokenizer, suw_tokenizer_option={"dic": dic}, device=device, batch_size=batch, encoder_name=output_format, node_format=node_format, unk_format=unk_format, eos_format=eos_format, bos_format=bos_format):
+    predictor = EnsemblePredictor(resolve_model_dirs(model, model_dir=model_dir_root), device=device)
+    for r in predictor.predict(inputs, suw_tokenizer=tokenizer, suw_tokenizer_option={"dic": dic, "dic_path": dic_dir}, batch_size=batch, encoder_name=output_format, node_format=node_format, unk_format=unk_format, eos_format=eos_format, bos_format=bos_format):
         print(r)
 
 @app.command()
@@ -549,7 +756,9 @@ def bccwj_reader(inputfile: Path, batch: int, fields: List[str]):
 
 
 @app.command()
-def predict_bccwj(inputfile: Path, outfile: str, model_dirs: List[str], device: str="cpu", batch: int=1, buffer: int=10000, input_format: str="suw", output_format: str="bccwj"):
+def predict_bccwj(inputfile: Path, outfile: str, model_dirs: List[str], device: str="cpu", batch: int=1, buffer: int=10000, input_format: str="suw", output_format: str="bccwj",
+                  model_dir_root: Optional[str] = MODEL_DIR_OPTION):
+    model_dirs = [d for m in model_dirs for d in resolve_model_dirs(m, model_dir=model_dir_root)]
     if input_format == "jsonl":
         reader = jsonl_reader(inputfile, buffer)
     elif input_format == "suw":

@@ -18,5 +18,7 @@ Monakaは長単位・文節境界解析、長単位語彙素（見出し語）�
 
    ./01_howto
    ./02_train
+   ./03_predict
+   ./04_dsl
    ./modules.rst
 

@@ -64,7 +64,7 @@ class Trainer(Registrable):
     def evaluate(self, dataloader, device):
         raise NotImplementedError
 
-
+å
 @Trainer.register("dependency")
 class DependencyTrainer(Trainer):
     """文節係り受け学習クラス
@@ -136,90 +136,98 @@ class DependencyTrainer(Trainer):
             seed: int = 419,
             output_dir: str="",
             **kwargs):
-        
-        global logger
-        os.makedirs(output_dir, exist_ok=True)
-
-        logger = get_logger(f"monaka.trainer.{output_dir.replace('/', '.')}")
-        init_logger(logger, handlers=[logging.StreamHandler(), logging.FileHandler(f"{output_dir}/train.{datetime.datetime.now().timestamp()}.log", 'w')], verbose=verbose)
-        self.output_dir = output_dir
-
-        logger.info("dataset options:")
-        logger.info(json.dumps(dataeset_options, indent=True, ensure_ascii=False))
-        options = {"logger": logger}
-        options.update(dataeset_options)
-        logger.info("loading train files")
-        self.train_data = ChunkDepJsonLDataset(train_files, **options)
-
-        label_dic = self.train_data.label_dic
-        with open(os.path.join(output_dir, "labels.json"), "w") as f:
-            json.dump(label_dic, f, indent=True, ensure_ascii=False)
-
-        rel_dic = self.train_data.rel_dic
-        with open(os.path.join(output_dir, "rels.json"), "w") as f:
-            json.dump(rel_dic, f, indent=True, ensure_ascii=False)
-
-        pos_dic = getattr(self.train_data, "pos_dic", None)
-        if pos_dic is not None:
-            with open(os.path.join(output_dir, "pos.json"), "w") as f:
-                json.dump(pos_dic, f, indent=True, ensure_ascii=False)
-
-        wlsp_dic = getattr(self.train_data, "wlsp_dic", None)
-        if wlsp_dic is not None:
-            with open(os.path.join(output_dir, "wlsp_dic.json"), "w") as f:
-                json.dump(wlsp_dic, f, indent=True, ensure_ascii=False)
-
-        logger.info("loading dev files")
-        self.dev_data = ChunkDepJsonLDataset(dev_files, **options)
-
-        logger.info("loading test files")
-        self.test_data = ChunkDepJsonLDataset(test_files, **options) if test_files else None
-
-        self.batch_size=batch_size
-        self.epochs = epochs
-        self.lr = lr
-        self.mu = mu
-        self.nu = nu
-        self.epsilon = epsilon
-        self.clip = clip
-        self.decay = decay
-        self.decay_steps = decay_steps
-        self.patience = patience
-        self.verbose = verbose
-        self.evaluate_step = evaluate_step
-        self.model_name = model_name
-        if seed < 0:
-            seed = np.random.randint(1, 1024*1024)
-        conf = {
-            "batch_size": batch_size,
-            "epochs": epochs,
-            "mu": mu,
-            "nu": nu,
-            "epsilon": epsilon,
-            "clip": clip,
-            "decay": decay,
-            "decay_steps": decay_steps,
-            "patience": patience,
-            "verbose": verbose,
-            "evaluate_step": evaluate_step,
-            "seed": seed
-        }
-        torch_fix_seed(seed)
-        conf.update(kwargs)
-
-        logger.info("loading model")
-        self.model = LUWParserModel.by_name(model_name).from_config(model_config, **dataeset_options)
-        logger.info(str(self.model))
-        logger.info(json.dumps(model_config, indent=True, ensure_ascii=False))
-
-        logger.info("training setup:")
-        logger.info(json.dumps(conf, indent=True, ensure_ascii=False))
-
-        if dist.is_initialized():
-            logger.info("distributed mode ON")
-            self.model = DDP(self.model,
-                             device_ids=[dist.get_rank()],
-                             find_unused_parameters=True)
+            global logger
+            os.makedirs(output_dir, exist_ok=True)
+    
+            logger = get_logger(f"monaka.trainer.{output_dir.replace('/', '.')}")
+            init_logger(logger, handlers=[logging.StreamHandler(), logging.FileHandler(f"{output_dir}/train.{datetime.datetime.now().timestamp()}.log", 'w')], verbose=verbose)
+            self.output_dir = output_dir
+    
+            logger.info("dataset options:")
+            logger.info(json.dumps(dataeset_options, indent=True, ensure_ascii=False))
+            options = {"logger": logger}
+            options.update(dataeset_options)
+            logger.info("loading train files")
+            self.train_data = ChunkDepJsonLDataset(train_files, **options)
+    
+            label_dic = self.train_data.label_dic
+            with open(os.path.join(output_dir, "labels.json"), "w") as f:
+                json.dump(label_dic, f, indent=True, ensure_ascii=False)
+    
+            rel_dic = self.train_data.rel_dic
+            with open(os.path.join(output_dir, "rels.json"), "w") as f:
+                json.dump(rel_dic, f, indent=True, ensure_ascii=False)
+    
+            pos_dic = getattr(self.train_data, "pos_dic", None)
+            if pos_dic is not None:
+                with open(os.path.join(output_dir, "pos.json"), "w") as f:
+                    json.dump(pos_dic, f, indent=True, ensure_ascii=False)
+    
+            wlsp_dic = getattr(self.train_data, "wlsp_dic", None)
+            self.wlsp = False
+            if wlsp_dic is not None:
+                self.wlsp = True
+                with open(os.path.join(output_dir, "wlsp_dic.json"), "w") as f:
+                    json.dump(wlsp_dic, f, indent=True, ensure_ascii=False)
+    
+            logger.info("loading dev files")
+            self.dev_data = dict()
+            for dev_f in dev_files:
+                logger.info(f"loading dev file: {dev_f}")
+                self.dev_data[dev_f] = ChunkDepJsonLDataset([dev_f], **options)
+    
+            logger.info("loading test files")
+            self.test_data = dict()
+            for test_f in test_files:
+                logger.info(f"loading test file: {test_f}")
+                self.test_data[test_f] = ChunkDepJsonLDataset([test_f], **options) if test_files else None
+    
+            self.batch_size=batch_size
+            self.epochs = epochs
+            self.lr = lr
+            self.mu = mu
+            self.nu = nu
+            self.epsilon = epsilon
+            self.clip = clip
+            self.decay = decay
+            self.decay_steps = decay_steps
+            self.patience = patience
+            self.verbose = verbose
+            self.evaluate_step = evaluate_step
+            self.model_name = model_name
+            if seed < 0:
+                seed = np.random.randint(1, 1024*1024)
+            conf = {
+                "batch_size": batch_size,
+                "epochs": epochs,
+                "mu": mu,
+                "nu": nu,
+                "epsilon": epsilon,
+                "clip": clip,
+                "decay": decay,
+                "decay_steps": decay_steps,
+                "patience": patience,
+                "verbose": verbose,
+                "evaluate_step": evaluate_step,
+                "seed": seed
+            }
+            torch_fix_seed(seed)
+            conf.update(kwargs)
+    
+            logger.info("loading model")
+            self.model = LUWParserModel.by_name(model_name).from_config(model_config, **dataeset_options)
+            logger.info(str(self.model))
+            logger.info(json.dumps(model_config, indent=True, ensure_ascii=False))
+            logger.info(json.dumps(conf, indent=True, ensure_ascii=False))
+    
+            logger.info("training setup:")
+            logger.info(json.dumps(conf, indent=True, ensure_ascii=False))
+    
+            if dist.is_initialized():
+                logger.info("distributed mode ON")
+                self.model = DDP(self.model,
+                                    device_ids=[dist.get_rank()],
+                                    find_unused_parameters=True)
 
     def train(self, device: int=-1, local_rank: int=-1):
         """学習実行
@@ -247,8 +255,15 @@ class DependencyTrainer(Trainer):
         writer = SummaryWriter(log_dir=os.path.join(self.output_dir, "tb"))
 
         train_loader = DataLoader(self.train_data, self.batch_size, shuffle=True, collate_fn=ChunkDepJsonLDataset.collate_function)
-        dev_loader = DataLoader(self.dev_data, batch_size=self.batch_size, shuffle=False, collate_fn=ChunkDepJsonLDataset.collate_function)
-        test_loader = DataLoader(self.test_data, batch_size=self.batch_size, shuffle=False, collate_fn=ChunkDepJsonLDataset.collate_function) if self.test_data else None
+        dev_loader = dict()
+        for k, data in self.dev_data.items():
+            dev_loader[k] = DataLoader(data, batch_size=self.batch_size, shuffle=False, collate_fn=ChunkDepJsonLDataset.collate_function)
+
+        test_loader = None
+        if self.test_data:
+            test_loader = dict()
+            for k, data in self.test_data.items():
+                test_loader[k] = DataLoader(data, batch_size=self.batch_size, shuffle=False, collate_fn=ChunkDepJsonLDataset.collate_function) if self.test_data else None
         metric = -1
         total_itr = 0
 
@@ -268,7 +283,7 @@ class DependencyTrainer(Trainer):
                 word_rel_ids = pad_sequence(data["word_rel_ids"], batch_first=True, padding_value=self.train_data.pad_token_id).to(device)
                 dep_rel_ids = pad_sequence(data["dep_rel_ids"], batch_first=True, padding_value=self.train_data.pad_token_id).to(device)
                 pos_ids = pad_sequence(data["pos_ids"], batch_first=True, padding_value=1).to(device) if "pos_ids" in data else None
-                wlsp_ids = pad_sequence(data["wlsp_ids"], batch_first=True, padding_value=1).to(device) if "wlsp_ids" in data else None
+                wlsp_ids = pad_sequence(data["wlsp_ids"], batch_first=True, padding_value=1).to(device) if "wlsp_ids" in data and self.wlsp else None
                 wmask = word_rel_ids.ne(1)
                 dmask = dep_ids.ne(-1)
                 rmask = dep_rel_ids.ne(1)
@@ -284,42 +299,128 @@ class DependencyTrainer(Trainer):
                 optimizer.step()
                 scheduler.step()
                 if (i+1) % self.evaluate_step == 0:
-                    dev_loss, dev_dep_loss, dev_rel_loss, dev_wrd_loss, dev_dep_acc, dev_rel_acc, dev_wrd_acc = self.evaluate(dev_loader, device)
-                    writer.add_scalar("Loss/dev", dev_loss, total_itr + i)
-                    writer.add_scalar("DependencyLoss/dev", dev_dep_loss, total_itr + i)
-                    writer.add_scalar("RelationLoss/dev", dev_rel_loss, total_itr + i)
-                    writer.add_scalar("WordRelLoss/dev", dev_wrd_loss, total_itr + i)
-                    writer.add_scalar("DependencyAcc/dev", dev_dep_acc, total_itr + i)
-                    writer.add_scalar("RelationAcc/dev", dev_rel_acc, total_itr + i)
-                    writer.add_scalar("WordRelAcc/dev", dev_wrd_acc, total_itr + i)
+
+                    c = 0
+                    dev_loss = 0
+                    dev_dep_loss = 0
+                    dev_rel_loss = 0
+                    dev_wrd_loss = 0
+                    dev_dep_acc = 0
+                    dev_rel_acc = 0
+                    dev_wrd_acc = 0
+
+                    for k, loader in dev_loader.items():
+                        c += 1
+                        v = self.evaluate(loader, device)
+                        dev_loss += v[0]
+                        dev_dep_loss += v[1]
+                        dev_rel_loss += v[2]
+                        dev_wrd_loss += v[3]
+                        dev_dep_acc += v[4]
+                        dev_rel_acc += v[5]
+                        dev_wrd_acc += v[6]
+
+                        logger.info(f"dev evaluation: {k}")
+
+                        writer.add_scalar(f"Loss/{k}/dev", v[0], total_itr)
+                        writer.add_scalar(f"DependencyLoss/{k}/dev", v[1], total_itr)
+                        writer.add_scalar(f"RelationLoss/{k}/dev", v[2], total_itr)
+                        writer.add_scalar(f"WordRelLoss/{k}/dev", v[3], total_itr)
+                        writer.add_scalar(f"DependencyAcc/{k}/dev", v[4], total_itr)
+                        writer.add_scalar(f"RelationAcc/{k}/dev", v[5], total_itr)
+                        writer.add_scalar(f"WordRelAcc/{k}/dev", v[6], total_itr)
+
+                    writer.add_scalar("Loss/dev", dev_loss/c, total_itr)
+                    writer.add_scalar("DependencyLoss/dev", dev_dep_loss/c, total_itr)
+                    writer.add_scalar("RelationLoss/dev", dev_rel_loss/c, total_itr)
+                    writer.add_scalar("WordRelLoss/dev", dev_wrd_loss/c, total_itr)
+                    writer.add_scalar("DependencyAcc/dev", dev_dep_acc/c, total_itr)
+                    writer.add_scalar("RelationAcc/dev", dev_rel_acc/c, total_itr)
+                    writer.add_scalar("WordRelAcc/dev", dev_wrd_acc/c, total_itr)
+
 
             total_itr += i
             t = datetime.datetime.now() - start
             logger.info("dev evaluation")
-            dev_loss, dev_dep_loss, dev_rel_loss, dev_wrd_loss, dev_dep_acc, dev_rel_acc, dev_wrd_acc = self.evaluate(dev_loader, device)
-            writer.add_scalar("Loss/dev", dev_loss, total_itr)
-            writer.add_scalar("DependencyLoss/dev", dev_dep_loss, total_itr)
-            writer.add_scalar("RelationLoss/dev", dev_rel_loss, total_itr)
-            writer.add_scalar("WordRelLoss/dev", dev_wrd_loss, total_itr)
-            writer.add_scalar("DependencyAcc/dev", dev_dep_acc, total_itr)
-            writer.add_scalar("RelationAcc/dev", dev_rel_acc, total_itr)
-            writer.add_scalar("WordRelAcc/dev", dev_wrd_acc, total_itr)
+            c = 0
+            dev_loss = 0
+            dev_dep_loss = 0
+            dev_rel_loss = 0
+            dev_wrd_loss = 0
+            dev_dep_acc = 0
+            dev_rel_acc = 0
+            dev_wrd_acc = 0
+            for k, loader in dev_loader.items():
+                c += 1
+                v = self.evaluate(loader, device)
+                dev_loss += v[0]
+                dev_dep_loss += v[1]
+                dev_rel_loss += v[2]
+                dev_wrd_loss += v[3]
+                dev_dep_acc += v[4]
+                dev_rel_acc += v[5]
+                dev_wrd_acc += v[6]
 
-            if dev_dep_acc > metric:
+                logger.info(f"dev evaluation: {k}")
+
+                writer.add_scalar(f"Loss/{k}/dev", v[0], total_itr)
+                writer.add_scalar(f"DependencyLoss/{k}/dev", v[1], total_itr)
+                writer.add_scalar(f"RelationLoss/{k}/dev", v[2], total_itr)
+                writer.add_scalar(f"WordRelLoss/{k}/dev", v[3], total_itr)
+                writer.add_scalar(f"DependencyAcc/{k}/dev", v[4], total_itr)
+                writer.add_scalar(f"RelationAcc/{k}/dev", v[5], total_itr)
+                writer.add_scalar(f"WordRelAcc/{k}/dev", v[6], total_itr)
+
+            writer.add_scalar("Loss/dev", dev_loss/c, total_itr)
+            writer.add_scalar("DependencyLoss/dev", dev_dep_loss/c, total_itr)
+            writer.add_scalar("RelationLoss/dev", dev_rel_loss/c, total_itr)
+            writer.add_scalar("WordRelLoss/dev", dev_wrd_loss/c, total_itr)
+            writer.add_scalar("DependencyAcc/dev", dev_dep_acc/c, total_itr)
+            writer.add_scalar("RelationAcc/dev", dev_rel_acc/c, total_itr)
+            writer.add_scalar("WordRelAcc/dev", dev_wrd_acc/c, total_itr)
+
+            if dev_dep_acc/c > metric:
                 logger.info("save best model")
                 self.save(os.path.join(self.output_dir, f"best.pt"))
-                metric = dev_dep_acc
+                metric = dev_dep_acc/c
 
             if test_loader:
                 logger.info("test evaluation")
-                test_loss, test_dep_loss, test_rel_loss, test_wrd_loss, test_dep_acc, test_rel_acc, test_wrd_acc = self.evaluate(test_loader, device)
-                writer.add_scalar("Loss/test", test_loss, total_itr)
-                writer.add_scalar("DependencyLoss/test", test_dep_loss, total_itr)
-                writer.add_scalar("RelationLoss/test", test_rel_loss, total_itr)
-                writer.add_scalar("WordRelLoss/test", test_wrd_loss, total_itr)
-                writer.add_scalar("DependencyAcc/test", test_dep_acc, total_itr)
-                writer.add_scalar("RelationAcc/test", test_rel_acc, total_itr)
-                writer.add_scalar("WordRelAcc/test", test_wrd_acc, total_itr)
+                c = 0
+                test_loss = 0
+                test_dep_loss = 0
+                test_rel_loss = 0
+                test_wrd_loss = 0
+                test_dep_acc = 0
+                test_rel_acc = 0
+                test_wrd_acc = 0
+                for k, loader in test_loader.items():
+                    c += 1
+                    v = self.evaluate(loader, device)
+                    test_loss += v[0]
+                    test_dep_loss += v[1]
+                    test_rel_loss += v[2]
+                    test_wrd_loss += v[3]
+                    test_dep_acc += v[4]
+                    test_rel_acc += v[5]
+                    test_wrd_acc += v[6]
+                    logger.info(f"test evaluation: {k}")
+
+                    writer.add_scalar(f"Loss/{k}/test", v[0], total_itr)
+                    writer.add_scalar(f"DependencyLoss/{k}/test", v[1], total_itr)
+                    writer.add_scalar(f"RelationLoss/{k}/test", v[2], total_itr)
+                    writer.add_scalar(f"WordRelLoss/{k}/test", v[3], total_itr)
+                    writer.add_scalar(f"DependencyAcc/{k}/test", v[4], total_itr)
+                    writer.add_scalar(f"RelationAcc/{k}/test", v[5], total_itr)
+                    writer.add_scalar(f"WordRelAcc/{k}/test", v[6], total_itr)
+
+                writer.add_scalar("Loss/test", test_loss/c, total_itr)
+                writer.add_scalar("DependencyLoss/test", test_dep_loss/c, total_itr)
+                writer.add_scalar("RelationLoss/test", test_rel_loss/c, total_itr)
+                writer.add_scalar("WordRelLoss/test", test_wrd_loss/c, total_itr)
+                writer.add_scalar("DependencyAcc/test", test_dep_acc/c, total_itr)
+                writer.add_scalar("RelationAcc/test", test_rel_acc/c, total_itr)
+                writer.add_scalar("WordRelAcc/test", test_wrd_acc/c, total_itr)
 
             logger.info(f"{t}s elapsed\n")
 
