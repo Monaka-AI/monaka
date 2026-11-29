@@ -1,0 +1,63 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "monaka"
+dynamic = ["version"]
+description = "A Japanese parser (including support for historical Japanese)"
+readme = "README.md"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+authors = [{ name = "Hiroaki Ozaki (Monaka.AI)" }]
+keywords = ["Japanese", "NLP", "parser", "long unit word", "bunsetsu", "dependency parsing", "historical Japanese"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Topic :: Text Processing :: Linguistic",
+    "Natural Language :: Japanese",
+]
+# torch は GPU (CUDA) の有無などの環境に合わせて、先に PyTorch の公式手順でインストールすることを推奨
+dependencies = [
+    "numpy<2.0.0",
+    "protobuf",
+    "torch",
+    "transformers",
+    "registrable",
+    "fugashi",
+    "ipadic",
+    "typer",
+    "rich",
+    "prettytable",
+    "Flask",
+    "conllu",
+    "requests",
+]
+
+[project.optional-dependencies]
+# 文節係り受け解析 (monaka.dsl の "dependency" コンポーネント、DepPredictor)
+dep = ["ufal.chu_liu_edmonds"]
+# モデル学習 (monaka_train)
+train = ["tensorboard", "tqdm"]
+# ドキュメントのビルド
+doc = ["sphinx", "pydata-sphinx-theme"]
+
+[project.urls]
+Documentation = "https://monaka-ai.github.io/monaka/"
+Source = "https://github.com/Monaka-AI/monaka"
+Tracker = "https://github.com/Monaka-AI/monaka/issues"
+
+[project.scripts]
+monaka = "monaka.cli:app"
+monaka_train = "monaka.train_cli:app"
+monaka_server = "monaka.server:cmd"
+
+[tool.setuptools.dynamic]
+version = { attr = "monaka.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["monaka*"]
+
+[tool.setuptools.package-data]
+monaka = ["resource/mecabrc"]

@@ -5,16 +5,35 @@
 ===============
 
 Monakaの導入は、git リポジトリからpipインストールか、クローンなどでローカルにおいたMonaka環境にPYTHONPATHを設定することで動作します。
+Python 3.9 以上が必要です。
+
+GPU を使う場合は、先に `PyTorch の公式手順 <https://pytorch.org/get-started/locally/>`_ に従って、
+環境(CUDA のバージョンなど)に合った torch をインストールしてください。
+インストールしていない場合は、標準の torch が自動でインストールされます。
 
 .. code-block::
     :caption: git リポジトリからのpipインストール
 
         pip install git+https://github.com/Monaka-AI/monaka.git
 
-.. code-block::
-    :caption: git リポジトリからのpipインストール学習含む
+用途に応じて、追加の機能(extras)を指定してインストールできます。
 
-        pip install "git+https://github.com/Monaka-AI/monaka.git[Train]"
+.. list-table::
+   :header-rows: 1
+
+   * - extras
+     - 用途
+   * - dep
+     - 文節係り受け解析(``ufal.chu_liu_edmonds`` を追加)
+   * - train
+     - ``monaka_train`` によるモデル学習
+   * - doc
+     - ドキュメントのビルド
+
+.. code-block::
+    :caption: git リポジトリからのpipインストール(係り受け解析と学習を含む)
+
+        pip install "monaka[dep,train] @ git+https://github.com/Monaka-AI/monaka.git"
 
 
 .. code-block::
@@ -61,7 +80,8 @@ https://github.com/Monaka-AI/datastore
 辞書・モデルの置き場所
 =======================
 
-UniDic 辞書と解析モデルは、デフォルトではパッケージ内の ``monaka/resource`` に置かれます。
+UniDic 辞書と解析モデルは、デフォルトではユーザーのキャッシュフォルダ ``~/.cache/monaka`` に置かれます
+(環境変数 ``XDG_CACHE_HOME`` を設定している場合は ``$XDG_CACHE_HOME/monaka``)。
 環境に既にある辞書置き場を使いたい場合や、モデルを別の場所に置きたい場合は、
 以下の環境変数(またはコマンドの ``--dic-dir`` 、 ``--model-dir`` オプション)で変更できます。
 

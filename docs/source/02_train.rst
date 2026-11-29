@@ -4,11 +4,12 @@
 Monaka の解析モデルを学習する方法を説明します。学習は ``monaka_train`` コマンド
 (ローカルインストール時は ``python monaka/train_cli.py``)で行います。
 
-学習には追加のパッケージが必要です。pip でインストールする場合は ``[Train]`` を付けてください。
+学習には追加のパッケージが必要です。pip でインストールする場合は extras の ``train`` を指定してください
+(学習した文節係り受けモデルで解析する場合は ``dep`` も指定します)。
 
 .. code-block:: sh
 
-    pip install "git+https://github.com/Monaka-AI/monaka.git[Train]"
+    pip install "monaka[train] @ git+https://github.com/Monaka-AI/monaka.git"
 
 学習の流れはどのモデルでも共通です。
 

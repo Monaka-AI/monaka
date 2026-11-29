@@ -645,7 +645,7 @@ class SUWTokenizerComponent:
     Args:
         tokenizer (str, optional): :py:class:`~monaka.predictor.SUWTokenizer` の登録名. Defaults to "mecab".
         dic (str, optional): UniDic 辞書名、または辞書フォルダへのパス. Defaults to "gendai".
-        dic_dir (str, optional): 辞書置き場. 省略時は環境変数 MONAKA_DIC_DIR、なければ monaka/resource.
+        dic_dir (str, optional): 辞書置き場. 省略時は環境変数 MONAKA_DIC_DIR、なければ ~/.cache/monaka.
         **options: トークナイザに渡すその他の引数
     """
 
@@ -690,7 +690,7 @@ class LUWChunker(Component):
             未インストールのモデル名は自動でダウンロードする.
         device (str, optional): "cpu" または GPU 番号. Defaults to "cpu".
         batch_size (int, optional): 推論時のバッチサイズ. Defaults to 8.
-        model_dir (str, optional): モデル置き場. 省略時は環境変数 MONAKA_MODEL_DIR、なければ monaka/resource.
+        model_dir (str, optional): モデル置き場. 省略時は環境変数 MONAKA_MODEL_DIR、なければ ~/.cache/monaka.
     """
 
     def __init__(self, model: Union[str, List[str]] = "bccwj_core_bigbird", device: str = "cpu",
@@ -736,7 +736,7 @@ class DependencyParser(Component):
         device (str, optional): "cpu" または GPU 番号. Defaults to "cpu".
         batch_size (int, optional): 推論時のバッチサイズ. Defaults to 8.
         left2right (bool, optional): 係り先を文末方向に限定する. Defaults to False.
-        model_dir (str, optional): モデル置き場. 省略時は環境変数 MONAKA_MODEL_DIR、なければ monaka/resource.
+        model_dir (str, optional): モデル置き場. 省略時は環境変数 MONAKA_MODEL_DIR、なければ ~/.cache/monaka.
     """
 
     def __init__(self, model: str, device: str = "cpu", batch_size: int = 8, left2right: bool = False,
@@ -1069,8 +1069,8 @@ def load(model: Union[str, List[str], None] = "bccwj_core_bigbird", dic: str = "
         dep_model: 係り受け解析モデル (省略時は係り受け解析を行わない).
         lemma_model: 長単位語彙素推定モデル (省略時は推定を行わない).
         device: "cpu" または GPU 番号. Defaults to "cpu".
-        dic_dir: 辞書置き場. 省略時は環境変数 MONAKA_DIC_DIR、なければ monaka/resource.
-        model_dir: モデル置き場. 省略時は環境変数 MONAKA_MODEL_DIR、なければ monaka/resource.
+        dic_dir: 辞書置き場. 省略時は環境変数 MONAKA_DIC_DIR、なければ ~/.cache/monaka.
+        model_dir: モデル置き場. 省略時は環境変数 MONAKA_MODEL_DIR、なければ ~/.cache/monaka.
         batch_size: 推論時のバッチサイズ. Defaults to 8.
 
     Returns:

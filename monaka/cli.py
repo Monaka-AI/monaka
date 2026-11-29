@@ -24,9 +24,9 @@ from monaka.metric import SpanBasedMetricReporter
 app = typer.Typer(pretty_exceptions_show_locals=False)
 
 DIC_DIR_OPTION = typer.Option(None, "--dic-dir", envvar=DIC_DIR_ENV,
-                              help="UniDic 辞書置き場。未指定時は環境変数 MONAKA_DIC_DIR、それもなければ monaka/resource")
+                              help="UniDic 辞書置き場。未指定時は環境変数 MONAKA_DIC_DIR、それもなければ ~/.cache/monaka")
 MODEL_DIR_OPTION = typer.Option(None, "--model-dir", envvar=MODEL_DIR_ENV,
-                                help="解析モデル置き場。未指定時は環境変数 MONAKA_MODEL_DIR、それもなければ monaka/resource")
+                                help="解析モデル置き場。未指定時は環境変数 MONAKA_MODEL_DIR、それもなければ ~/.cache/monaka")
 
 class DownloadType(str, enum.Enum):
     UniDic = "unidic"
@@ -331,8 +331,8 @@ def resolve_model_dirs(model: str, auto_download: bool = True, model_dir: Option
         * インストール済み、もしくは GitHub で公開されているモデル名
           (未インストールの場合は auto_download=True なら自動でダウンロード)
 
-    モデル名は、モデル置き場 (model_dir > 環境変数 MONAKA_MODEL_DIR > monaka/resource)、
-    従来の置き場 monaka/resource の順に探す。
+    モデル名は、モデル置き場 (model_dir > 環境変数 MONAKA_MODEL_DIR > ~/.cache/monaka)、
+    以前のバージョンの置き場 monaka/resource の順に探す。
     """
     base_dir = get_model_dir(model_dir)
     res = list()

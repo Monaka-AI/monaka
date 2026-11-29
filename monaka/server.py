@@ -51,8 +51,8 @@ def parse2json(modelname, dicname):
     
 @cmd.command()
 def run(device: str=-1,
-        model_dir: Optional[str] = typer.Option(None, envvar=MODEL_DIR_ENV, help="解析モデル置き場。未指定時は monaka/resource"),
-        dic_dir: Optional[str] = typer.Option(None, envvar=DIC_DIR_ENV, help="UniDic 辞書置き場。未指定時は monaka/resource"),
+        model_dir: Optional[str] = typer.Option(None, envvar=MODEL_DIR_ENV, help="解析モデル置き場。未指定時は ~/.cache/monaka"),
+        dic_dir: Optional[str] = typer.Option(None, envvar=DIC_DIR_ENV, help="UniDic 辞書置き場。未指定時は ~/.cache/monaka"),
         port: int=5000):
     app.config['DEVICE'] = device
 

@@ -1,7 +1,30 @@
 # Monaka
 A Japanese parser (including support for historical Japanese)
 
+Documentation (Japanese): https://monaka-ai.github.io/monaka/
+
 ## Installation
+
+Monaka requires Python 3.9 or later.
+
+If you use a GPU, install [PyTorch](https://pytorch.org/get-started/locally/) for your environment (CUDA version) first.
+Otherwise the default `torch` package is installed automatically.
+
+```sh
+pip install git+https://github.com/Monaka-AI/monaka.git
+```
+
+Optional features are installed with extras:
+
+| extra | for |
+|-------|-----|
+| `dep` | Bunsetsu dependency parsing (`ufal.chu_liu_edmonds`) |
+| `train` | training models with `monaka_train` |
+| `doc` | building the documentation |
+
+```sh
+pip install "monaka[dep,train] @ git+https://github.com/Monaka-AI/monaka.git"
+```
 
 ## Parse
 
@@ -29,7 +52,7 @@ Available dictionaries: (x/y means y is alternative of x.)
 | 70_waka | 和歌 |
 | 80_kansai_hougen | 関西方言 |
 
-Dictionaries are stored in the dictionary directory (`monaka/resource` by default; see [Dictionary and model directories](#dictionary-and-model-directories)).
+Dictionaries are stored in the dictionary directory (`~/.cache/monaka` by default; see [Dictionary and model directories](#dictionary-and-model-directories)).
 You can also use a UniDic dictionary that is already installed on your system by passing its path to `--dic`:
 ```sh
 monaka parse {model} 今日はいい天気ですね --dic /usr/local/lib/mecab/dic/unidic
@@ -38,12 +61,12 @@ monaka parse {model} 今日はいい天気ですね --dic /usr/local/lib/mecab/d
 ### Dictionary and model directories
 
 The directories for UniDic dictionaries and Monaka models can be changed with environment variables or command options.
-The priority is: command option > environment variable > `monaka/resource` (default).
+The priority is: command option > environment variable > `~/.cache/monaka` (default; `$XDG_CACHE_HOME/monaka` if `XDG_CACHE_HOME` is set).
 
 | target | option | environment variable | default |
 |--------|--------|----------------------|---------|
-| UniDic dictionaries | `--dic-dir` | `MONAKA_DIC_DIR` | `monaka/resource` |
-| Monaka models | `--model-dir` | `MONAKA_MODEL_DIR` | `monaka/resource` |
+| UniDic dictionaries | `--dic-dir` | `MONAKA_DIC_DIR` | `~/.cache/monaka` |
+| Monaka models | `--model-dir` | `MONAKA_MODEL_DIR` | `~/.cache/monaka` |
 
 For example, to keep dictionaries in a shared MeCab dictionary directory:
 ```sh
@@ -53,7 +76,7 @@ monaka parse {model} 今は昔竹取の翁といふものありけり --dic wabu
 ```
 
 `--dic` accepts either a dictionary name in the dictionary directory or a path to a dictionary directory.
-Dictionaries and models that were installed in `monaka/resource` are still found after you change the directories.
+Dictionaries and models that were installed in `monaka/resource` (the default of earlier versions) are still found.
 
 Then, call parse command:
 ```sh
@@ -158,7 +181,7 @@ print([b.text for b in doc.bunsetsu])   # Bunsetsu: ['今日は', 'いい', '天
 print(doc.to_table())                   # all annotations as a table
 ```
 
-Add components to a pipeline (`dependency` and `luw_lemma` require their own trained models):
+Add components to a pipeline (`dependency` and `luw_lemma` require their own trained models, and `dependency` requires the `dep` extra):
 ```python
 nlp = monaka.Pipeline(dic="wabun", device="0")         # UniDic for Heian Japanese, GPU 0
 nlp.add_pipe("luw", model="heian_all_bigbird")          # LUW and Bunsetsu
@@ -236,7 +259,7 @@ List available and installed models:
 monaka models
 ```
 
-Download a model in advance (models are stored in `<model directory>/<model name>`; the model directory is `monaka/resource` by default and can be changed with `--model-dir` or `MONAKA_MODEL_DIR`):
+Download a model in advance (models are stored in `<model directory>/<model name>`; the model directory is `~/.cache/monaka` by default and can be changed with `--model-dir` or `MONAKA_MODEL_DIR`):
 ```sh
 monaka download bccwj_core_bigbird
 ```

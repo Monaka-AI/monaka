@@ -30,7 +30,6 @@ from torch.utils.data import DataLoader
 from torch.nn.utils.rnn import pad_sequence
 
 from conllu.models import TokenList, Token
-from ufal.chu_liu_edmonds import chu_liu_edmonds
 
 from monaka.model import LUWParserModel, init_device, is_master
 from monaka.dataset import LUWJsonLDataset, LemmaJsonDataset, ChunkDepJsonLDataset
@@ -38,26 +37,36 @@ from monaka.metric import MetricReporter, SpanBasedMetricReporter
 from monaka.mylogging import logger
 
 BASE_DIR = os.path.abspath(os.path.dirname(__file__)) # monaka dir
-RESC_DIR = os.path.join(BASE_DIR, "resource") # monaka/resource dir
+RESC_DIR = os.path.join(BASE_DIR, "resource") # monaka/resource dir (同梱の mecabrc と、従来の辞書・モデル置き場)
 
 DIC_DIR_ENV = "MONAKA_DIC_DIR" # UniDic 辞書置き場を指定する環境変数
 MODEL_DIR_ENV = "MONAKA_MODEL_DIR" # 解析モデル置き場を指定する環境変数
 
 
+def default_data_dir() -> str:
+    """辞書・モデルの既定の置き場を返す
+
+    ``$XDG_CACHE_HOME/monaka`` (XDG_CACHE_HOME 未設定時は ``~/.cache/monaka``)。
+    pip でインストールした場合でも書き込めるよう、パッケージ内ではなくユーザーのフォルダを使う。
+    """
+    cache = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    return os.path.join(cache, "monaka")
+
+
 def get_dic_dir(dic_dir: Optional[str] = None) -> str:
     """UniDic 辞書置き場を返す
 
-    優先順位: 引数 dic_dir > 環境変数 MONAKA_DIC_DIR > monaka/resource
+    優先順位: 引数 dic_dir > 環境変数 MONAKA_DIC_DIR > ~/.cache/monaka (:py:func:`default_data_dir`)
     """
-    return os.path.abspath(os.path.expanduser(dic_dir or os.environ.get(DIC_DIR_ENV) or RESC_DIR))
+    return os.path.abspath(os.path.expanduser(dic_dir or os.environ.get(DIC_DIR_ENV) or default_data_dir()))
 
 
 def get_model_dir(model_dir: Optional[str] = None) -> str:
     """解析モデル置き場を返す
 
-    優先順位: 引数 model_dir > 環境変数 MONAKA_MODEL_DIR > monaka/resource
+    優先順位: 引数 model_dir > 環境変数 MONAKA_MODEL_DIR > ~/.cache/monaka (:py:func:`default_data_dir`)
     """
-    return os.path.abspath(os.path.expanduser(model_dir or os.environ.get(MODEL_DIR_ENV) or RESC_DIR))
+    return os.path.abspath(os.path.expanduser(model_dir or os.environ.get(MODEL_DIR_ENV) or default_data_dir()))
 
 
 def _is_mecab_dic(path: str) -> bool:
@@ -70,7 +79,7 @@ def resolve_dic(dic: str, dic_dir: Optional[str] = None) -> str:
     以下の順に探す:
         1. dic 自体が辞書フォルダへのパスの場合はそれ
         2. 辞書置き場 (:py:func:`get_dic_dir`) / dic
-        3. monaka/resource / dic (従来の置き場)
+        3. monaka/resource / dic (以前のバージョンの置き場)
     """
     candidates = [os.path.expanduser(dic), os.path.join(get_dic_dir(dic_dir), dic), os.path.join(RESC_DIR, dic)]
     for c in candidates:
@@ -1399,7 +1408,7 @@ class MecabSUWTokenizer(SUWTokenizer):
         Args:
             dic (str, optional): 辞書名、または辞書フォルダへのパス. Defaults to "gendai".
             dic_path (str, optional): 辞書置き場. None の場合は環境変数 MONAKA_DIC_DIR、
-                未設定なら monaka/resource. Defaults to None.
+                未設定なら ~/.cache/monaka. Defaults to None.
         """
         super().__init__()
         if dic == 'ipadic':
@@ -2278,6 +2287,17 @@ class LemmaPredictor:
         }
 
 
+def _import_chu_liu_edmonds():
+    """係り受け解析で使う ufal.chu_liu_edmonds を読み込む (オプションの依存パッケージ)"""
+    try:
+        from ufal.chu_liu_edmonds import chu_liu_edmonds
+    except ImportError as e:
+        raise ImportError(
+            "dependency parsing requires the 'ufal.chu_liu_edmonds' package. "
+            "install it with: pip install \"monaka[dep]\" (or: pip install ufal.chu_liu_edmonds)") from e
+    return chu_liu_edmonds
+
+
 class DepPredictor:
     """係り受け解析の推論の実行
 
@@ -2287,6 +2307,7 @@ class DepPredictor:
 
     def __init__(self, model_dir: str) -> None:
 
+        _import_chu_liu_edmonds() # 依存パッケージがない場合は早めにエラーにする
         self.model_dir = model_dir
         
         with open(os.path.join(model_dir, "config.json")) as f:
@@ -2338,6 +2359,7 @@ class DepPredictor:
         Yields:
             Any: 指定した :py:class:`~monaka.predictor.DepEncoder` が出力する結果
         """
+        chu_liu_edmonds = _import_chu_liu_edmonds()
         encoder = DepEncoder.by_name(encoder_name)(**kwargs)
         decoder = DepDecoder.by_name(dep_decoder_name)(**kwargs)
 

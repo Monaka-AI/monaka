@@ -75,7 +75,8 @@ spaCy に似た書き方で Python から扱うためのライブラリです。
      - ``model`` 、 ``device`` 、 ``batch_size`` 、 ``model_dir``
    * - dependency
      - :py:class:`~monaka.dsl.DependencyParser`
-     - 文節係り受け解析。 ``luw`` の後に置きます。
+     - 文節係り受け解析。 ``luw`` の後に置きます。extras の ``dep`` が必要です
+       (``pip install "monaka[dep] @ git+https://github.com/Monaka-AI/monaka.git"``)。
      - ``model`` 、 ``device`` 、 ``batch_size`` 、 ``left2right`` 、 ``model_dir``
    * - luw_lemma
      - :py:class:`~monaka.dsl.LUWLemmatizer`
@@ -112,9 +113,9 @@ spaCy に似た書き方で Python から扱うためのライブラリです。
    * - ``dic``
      - 短単位解析に用いる UniDic 辞書名、または辞書フォルダへのパス
    * - ``dic_dir``
-     - 辞書置き場(省略時は環境変数 ``MONAKA_DIC_DIR`` 、なければ ``monaka/resource``)
+     - 辞書置き場(省略時は環境変数 ``MONAKA_DIC_DIR`` 、なければ ``~/.cache/monaka``)
    * - ``model_dir``
-     - モデル置き場(省略時は環境変数 ``MONAKA_MODEL_DIR`` 、なければ ``monaka/resource``)
+     - モデル置き場(省略時は環境変数 ``MONAKA_MODEL_DIR`` 、なければ ``~/.cache/monaka``)
    * - ``device``
      - ``"cpu"`` 、または GPU 番号。 ``add_pipe`` で個別に指定しなかったコンポーネントに使われます。
    * - ``batch_size``

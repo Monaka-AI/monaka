@@ -61,7 +61,7 @@ Monaka は MeCab と UniDic で短単位解析を行い、その結果に対し�
    * - 80_kansai_hougen
      - 関西方言
 
-辞書は ``<辞書置き場>/<辞書名>`` に保存されます。辞書置き場はデフォルトでは ``monaka/resource`` で、
+辞書は ``<辞書置き場>/<辞書名>`` に保存されます。辞書置き場はデフォルトでは ``~/.cache/monaka`` で、
 変更方法は :ref:`data-dirs` を参照してください。
 
 インストール済みの UniDic の利用
@@ -93,7 +93,7 @@ MeCab 用の UniDic が既に環境にインストールされている場合は
     monaka models
 
 モデルを事前にダウンロードする場合は、``monaka download`` にモデル名を指定します。
-モデルは ``<モデル置き場>/<モデル名>`` に保存されます(モデル置き場はデフォルトでは ``monaka/resource`` 。
+モデルは ``<モデル置き場>/<モデル名>`` に保存されます(モデル置き場はデフォルトでは ``~/.cache/monaka`` 。
 :ref:`data-dirs` を参照)。
 既にインストール済みのモデルを取得し直す場合は ``--force`` を付けてください。
 
@@ -128,7 +128,8 @@ MeCab 用の UniDic が既に環境にインストールされている場合は
 -----------------------
 
 UniDic 辞書と解析モデルの置き場所は、それぞれ環境変数かコマンドのオプションで変更できます。
-優先順位は「オプション > 環境変数 > デフォルト(``monaka/resource``)」です。
+優先順位は「オプション > 環境変数 > デフォルト(``~/.cache/monaka``)」です。
+環境変数 ``XDG_CACHE_HOME`` を設定している場合、デフォルトは ``$XDG_CACHE_HOME/monaka`` になります。
 
 .. list-table::
    :header-rows: 1
@@ -140,11 +141,11 @@ UniDic 辞書と解析モデルの置き場所は、それぞれ環境変数か�
    * - UniDic 辞書
      - ``--dic-dir``
      - ``MONAKA_DIC_DIR``
-     - ``monaka/resource``
+     - ``~/.cache/monaka``
    * - 解析モデル
      - ``--model-dir``
      - ``MONAKA_MODEL_DIR``
-     - ``monaka/resource``
+     - ``~/.cache/monaka``
 
 ``monaka download`` はそれぞれの置き場所に保存し、 ``monaka parse`` 、 ``monaka predict`` 、
 ``monaka models`` 、 ``monaka_server`` はそれぞれの置き場所から辞書・モデルを探します。
@@ -161,8 +162,8 @@ UniDic 辞書と解析モデルの置き場所は、それぞれ環境変数か�
     # 一時的に別の場所を使う場合はオプションで指定
     monaka parse bccwj_core_bigbird 今は昔竹取の翁といふものありけり --dic wabun --model-dir /data/models
 
-置き場所を変更した後も、以前に ``monaka/resource`` にインストールした辞書・モデルはそのまま使えます
-(指定した置き場所に見つからない場合は ``monaka/resource`` も探します)。
+以前のバージョンでデフォルトだった ``monaka/resource`` (パッケージ内のフォルダ)にインストールした辞書・モデルも、
+そのまま使えます(置き場所に見つからない場合は ``monaka/resource`` も探します)。
 
 辞書置き場への書き込みに管理者権限が必要な場合は、書き込み可能な場所を指定してください。
 ダウンロード中のファイルは置き場所の中に一時的に作られ、中断や失敗の際は削除されます。
@@ -307,10 +308,10 @@ MeCab 形式のフォーマット指定
      - gendai
      - 短単位解析に用いる UniDic 辞書名(辞書置き場内のフォルダ名)、または辞書フォルダへのパス
    * - ``--dic-dir``
-     - ``MONAKA_DIC_DIR`` 、なければ monaka/resource
+     - ``MONAKA_DIC_DIR`` 、なければ ~/.cache/monaka
      - UniDic 辞書置き場
    * - ``--model-dir``
-     - ``MONAKA_MODEL_DIR`` 、なければ monaka/resource
+     - ``MONAKA_MODEL_DIR`` 、なければ ~/.cache/monaka
      - 解析モデル置き場
    * - ``--device``
      - cpu
@@ -342,14 +343,14 @@ Python からの利用
     from monaka.cli import resolve_model_dirs
     from monaka.predictor import EnsemblePredictor
 
-    # model_dir を省略すると、環境変数 MONAKA_MODEL_DIR か monaka/resource を使う
+    # model_dir を省略すると、環境変数 MONAKA_MODEL_DIR か ~/.cache/monaka を使う
     model_dirs = resolve_model_dirs("bccwj_core_bigbird", model_dir="~/monaka_models")
     predictor = EnsemblePredictor(model_dirs, device="cpu")
 
     sentences = ["今日はいい天気ですね", "今は昔竹取の翁といふものありけり"]
     for result in predictor.predict(sentences,
                                     suw_tokenizer="mecab",
-                                    # dic_path を省略すると、環境変数 MONAKA_DIC_DIR か monaka/resource を使う
+                                    # dic_path を省略すると、環境変数 MONAKA_DIC_DIR か ~/.cache/monaka を使う
                                     suw_tokenizer_option={"dic": "gendai", "dic_path": "/usr/local/lib/mecab/dic"},
                                     encoder_name="jsonl",
                                     batch_size=8):
@@ -368,7 +369,7 @@ Web サーバでの利用
     monaka_server --model-dir ~/monaka_models --dic-dir /usr/local/lib/mecab/dic
 
 ``--model-dir`` 、 ``--dic-dir`` を省略した場合は、環境変数 ``MONAKA_MODEL_DIR`` 、 ``MONAKA_DIC_DIR`` 、
-それもなければ ``monaka/resource`` を使います。
+それもなければ ``~/.cache/monaka`` を使います。
 サーバはモデルの自動ダウンロードを行わないため、使用するモデルは事前に ``monaka download`` でモデル置き場に置いてください。
 
 ``<サーバ>/model/<モデル名>/dic/<辞書名>/parse`` に、解析する文と出力形式を JSON で送ります。
