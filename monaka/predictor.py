@@ -1113,7 +1113,7 @@ class BCCWJComainu(Encoder):
         "lemma(S)",
         "meaning(S)",
         "pos(S)",
-        "cType(S)",
+        "sysCType(S)",
         "cForm(S)",
         "usage(S)",
         "pronToken(S)",
@@ -1199,7 +1199,7 @@ class BCCWJComainu(Encoder):
                 pos_ = l
                 # 用言のみ活用情報を追記
                 if self.is_yougen(pos_):
-                    out[self.FIELDS.index("l_cType")] = m['cType(S)']
+                    out[self.FIELDS.index("l_cType")] = m['sysCType(S)']
                     out[self.FIELDS.index("l_cForm")] = m['cForm(S)']
                 else:
                     out[self.FIELDS.index("l_cType")] = ""
@@ -1214,7 +1214,7 @@ class BCCWJComainu(Encoder):
                 out[self.FIELDS.index("l_pos")] = "*"
                 # 用言のみ活用情報を追記
                 if self.is_yougen(pos_):
-                    outs[start][self.FIELDS.index("l_cType")] = m['cType(S)'] # 長単位先頭のトークンを上書き
+                    outs[start][self.FIELDS.index("l_cType")] = m['sysCType(S)'] # 長単位先頭のトークンを上書き
                     outs[start][self.FIELDS.index("l_cForm")] = m['cForm(S)'] # 長単位先頭のトークンを上書き¥
                 out[self.FIELDS.index("l_cType")] = "*"
                 out[self.FIELDS.index("l_cForm")] = "*"
@@ -1870,6 +1870,7 @@ class EnsemblePredictor:
             self.label_dic = json.load(f)
 
         self.inv_label_dic = {v:k for k, v in self.label_dic.items()}
+        self.luw_pos = [k[2:] for k in self.label_dic if k.startswith("B") or k.startswith("I")]
 
         init_device(device)
         try:
@@ -1927,7 +1928,7 @@ class EnsemblePredictor:
                 prv = wid
         return res
 
-    def predict(self, input: List[str], suw_tokenizer: str, suw_tokenizer_option: dict, encoder_name: str, batch_size: int = 8, **kwargs):
+    def predict(self, input: List[str], suw_tokenizer: str, suw_tokenizer_option: dict, encoder_name: str, batch_size: int = 8, use_predicted_pos: bool = False, **kwargs):
         """モデル推論の実行
         
         Args:
@@ -1943,6 +1944,9 @@ class EnsemblePredictor:
                 出力先のフォーマットを指定する :py:class:`~monaka.predictor.Encoder` のサブクラス名。Registrableで付けた名前を利用する。
             batch_size (int, optional): 
                 バッチ数. Defaults to 8.
+            use_predicted_pos (bool, optional):
+                1短単位からなる長単位で、モデルが推定した長単位品詞と短単位品詞が一致しない場合に、
+                推定した長単位品詞を使う (False の場合は短単位品詞から長単位品詞を求める). Defaults to False.
 
         Yields:
             Any: 指定した :py:class:`~monaka.predictor.Encoder` が出力する結果
@@ -1983,7 +1987,7 @@ class EnsemblePredictor:
                         labels = self.extract_labels(wids, prd)
                     if fold < 0:
                         res = self.decoder.decode(tokens, pos, labels)
-                        res = self.apply_single_suw_rule(res, top)
+                        res = self.apply_single_suw_rule(res, top, use_predicted_pos)
                         res["sentence"] = sentence
                         res["features"] = meta
                         res["meta"] = meta
@@ -2001,19 +2005,28 @@ class EnsemblePredictor:
                         prv_labels.extend(labels)
                         logger.warning(f"unfolding {''.join(prv_tokens)}")
                         res = self.decoder.decode(prv_tokens, prv_pos, prv_labels)
-                        res = self.apply_single_suw_rule(res, top)
+                        res = self.apply_single_suw_rule(res, top, use_predicted_pos)
                         res["sentence"] = sentence
                         res["features"] = meta
                         res["meta"] = meta
                         out = encoder.encode(**res)
                         yield out
 
-    def apply_single_suw_rule(self, decoder_out, top):
+    def suwpos2luwpos(self, suwpos):
+        tokens = suwpos.split("-")
+        for i in range(len(tokens), 0, -1):
+            cand = "-".join(tokens[0:i])
+            if cand in self.luw_pos:
+                return cand
+        return suwpos
+
+    def apply_single_suw_rule(self, decoder_out, top, use_predicted_pos=False):
         """簡易のルールベース処理を行う
 
         Args:
             decoder_out (Dict): :py:class:`~monaka.predictor.Decoder` が出力するデータ 学習モデルによる違いを吸収して統一したフォーマットにするための処理。
             top (List[List[int]]): 推論時の尤度順に並べた推論結果
+            use_predicted_pos (bool, optional): 長単位品詞と短単位品詞が一致しない場合に、推定した長単位品詞を使う. Defaults to False.
 
         Returns:
             Dict: ルール処理後のdecoder_out
@@ -2028,11 +2041,12 @@ class EnsemblePredictor:
         for s, pos, luw, t in zip(singles, decoder_out['pos'], decoder_out['luw'], top):
             if s < 0:
                 continue
+            # TODO 短単位で上書きしないオプションを用意する
             if '可能' not in pos:
-                if luw in pos: ## MeCabの品詞に活用型が含まれるので、長単位品詞がMeCabと一致していればそれを使う。
+                if luw in pos or use_predicted_pos: ## MeCabの品詞に活用型が含まれるので、長単位品詞がMeCabと一致していればそれを使う。
                     decoder_out['luw'][s] = luw
                 else: # 品詞が異なる場合は、やむをえずMeCabを使う。(副作用ありなので、要相談)
-                    decoder_out['luw'][s] = pos
+                    decoder_out['luw'][s] = self.suwpos2luwpos(pos)
 
             elif '名詞-普通名詞-助数詞可能' in pos:
                 decoder_out['luw'][s] = '名詞-普通名詞-一般'
@@ -2063,7 +2077,7 @@ class EnsemblePredictor:
         return decoder_out
         
 
-    def predict_raw(self, input, encoder_name: str, batch_size: int = 8):
+    def predict_raw(self, input, encoder_name: str, batch_size: int = 8, use_predicted_pos: bool = False):
         """モデル推論の実行（短単位解析なし）
 
         Args:
@@ -2073,6 +2087,9 @@ class EnsemblePredictor:
                 出力先のフォーマットを指定する :py:class:`~monaka.predictor.Encoder` のサブクラス名。Registrableで付けた名前を利用する。
             batch_size (int, optional): 
                 バッチ数. Defaults to 8.
+            use_predicted_pos (bool, optional):
+                1短単位からなる長単位で、モデルが推定した長単位品詞と短単位品詞が一致しない場合に、
+                推定した長単位品詞を使う (False の場合は短単位品詞から長単位品詞を求める). Defaults to False.
 
         Yields:
             Any: 指定した :py:class:`~monaka.predictor.Encoder` が出力する結果
@@ -2112,7 +2129,7 @@ class EnsemblePredictor:
                     #logger.warning(labels)
                     if fold < 0:
                         res = self.decoder.decode(tokens, pos, labels)
-                        res = self.apply_single_suw_rule(res, top)
+                        res = self.apply_single_suw_rule(res, top, use_predicted_pos)
                         res["sentence"] = sentence
                         res["features"] = meta
                         res["meta"] = meta
@@ -2130,7 +2147,7 @@ class EnsemblePredictor:
                         prv_labels.extend(labels)
                         logger.warning(f"unfolding {''.join(prv_tokens)}")
                         res = self.decoder.decode(prv_tokens, prv_pos, prv_labels)
-                        res = self.apply_single_suw_rule(res, top)
+                        res = self.apply_single_suw_rule(res, top, use_predicted_pos)
                         res["sentence"] = sentence
                         res["meta"] = meta
                         out = encoder.encode(**res)
