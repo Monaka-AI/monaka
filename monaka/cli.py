@@ -164,7 +164,7 @@ SUW2_LIST = [
     "lemma(S)",
     "meaning(S)",
     "pos(S)",
-    "sysCTypde(S)",
+    "sysCType(S)",
     "cForm(S)",
     "usage(S)",
     "pronToken(S)",
