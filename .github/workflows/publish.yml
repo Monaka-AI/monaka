@@ -1,0 +1,89 @@
+# パッケージをビルドして PyPI / TestPyPI に公開する (Trusted Publishing)
+#
+# 動き:
+# - タグ v*.*.* の push (例: v0.1.0): ビルド -> TestPyPI に公開 -> PyPI に公開
+#   タグのバージョンと monaka/__init__.py の __version__ が一致しない場合は失敗する
+# - Actions タブからの手動実行: ビルド -> TestPyPI に公開 (PyPI には公開しない)
+#
+# 事前設定 (詳しくは docs/source/05_release.rst):
+# - PyPI と TestPyPI に Trusted Publisher を登録する
+#   (owner: Monaka-AI, repository: monaka, workflow: publish.yml, environment: pypi / testpypi)
+# - GitHub の Settings -> Environments に "pypi" と "testpypi" を作る
+name: publish
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Check version
+        run: |
+          VERSION=$(python -c "import re; print(re.search(r'__version__\s*=\s*\"([^\"]+)\"', open('monaka/__init__.py').read()).group(1))")
+          echo "package version: ${VERSION}"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "v${VERSION}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match __version__ ${VERSION} in monaka/__init__.py"
+            exit 1
+          fi
+
+      - name: Build
+        run: |
+          python -m pip install --upgrade build twine
+          python -m build
+          python -m twine check --strict dist/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish-testpypi:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/monaka
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - name: Publish to TestPyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          # 同じバージョンを手動実行で公開済みでも失敗させない
+          skip-existing: true
+
+  publish-pypi:
+    if: github.ref_type == 'tag'
+    needs: publish-testpypi
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/monaka
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
