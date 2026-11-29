@@ -128,8 +128,10 @@ try:
             lm_tokenizer = BertMecabTokenizerUnidicFast.from_pretrained("tohoku-nlp/bert-large-japanese-v2")
             super().__init__(lm_tokenizer)
 
-except:
-    pass
+except ImportError as e:
+    # MeCab 系トークナイザ (bert-tohoku-ja など) は使えないが、他のトークナイザは動作させる
+    import warnings
+    warnings.warn(f"MeCab-based tokenizers are unavailable: {e}")
 
 
 class wdict(dict):

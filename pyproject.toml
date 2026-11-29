@@ -22,8 +22,8 @@ classifiers = [
 dependencies = [
     "numpy<2.0.0",
     "protobuf",
-    "torch",
-    "transformers",
+    "torch>=2.6.0",  # CVE-2025-32434 (torch.load の任意コード実行) 対策
+    "transformers>=4.0,<5",  # v5 でトークナイザ API が変更されたため
     "registrable",
     "fugashi",
     "ipadic",

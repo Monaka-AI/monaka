@@ -1462,7 +1462,7 @@ class Predictor:
             self.config["dataeset_options"]["pos_file"] = posfile
 
         self.model = LUWParserModel.by_name(self.config["model_name"]).from_config(self.config["model_config"], **self.config["dataeset_options"])
-        self.model.load_state_dict(torch.load(self.find_best_pt(model_dir)), strict=False)
+        self.model.load_state_dict(torch.load(self.find_best_pt(model_dir), map_location="cpu", weights_only=True), strict=False)
         self.model.eval()
 
         self.decoder = Decoder.by_name(self.config["model_config"]["decoder"])()
@@ -1857,7 +1857,7 @@ class EnsemblePredictor:
         self.models = list()
         for model_dir in model_dirs:
             model = LUWParserModel.by_name(self.config["model_name"]).from_config(self.config["model_config"], **self.config["dataeset_options"])
-            model.load_state_dict(torch.load(self.find_best_pt(model_dir)), strict=False)
+            model.load_state_dict(torch.load(self.find_best_pt(model_dir), map_location="cpu", weights_only=True), strict=False)
             model.eval()
             self.models.append(model)
 
@@ -2322,7 +2322,7 @@ class DepPredictor:
             self.config["dataeset_options"]["pos_file"] = posfile
 
         self.model = LUWParserModel.by_name(self.config["model_name"]).from_config(self.config["model_config"], **self.config["dataeset_options"])
-        self.model.load_state_dict(torch.load(os.path.join(model_dir, "best.pt")), strict=False)
+        self.model.load_state_dict(torch.load(os.path.join(model_dir, "best.pt"), map_location="cpu", weights_only=True), strict=False)
         self.model.eval()
 
         #self.decoder = Decoder.by_name(self.config["model_config"]["decoder"])()
