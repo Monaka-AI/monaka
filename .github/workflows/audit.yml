@@ -1,0 +1,97 @@
+# 依存パッケージの既知の脆弱性を pip-audit で検査する
+#
+# monaka 本体 (全 extras) と docs/requirements.txt の依存を解決し、
+# 解決されたバージョンを PyPI の脆弱性データベースと照合する。
+# パッケージ自体はインストールしない (pip install --dry-run --report で解決結果だけ得る) ので、
+# torch のような大きな wheel もダウンロードしない。
+#
+# - main / dev/merge への push と pull request: 依存定義が変わったときに実行
+# - 毎週月曜: 新しく公表された脆弱性を検出するために定期実行
+# - Actions タブから手動実行も可能
+name: audit
+
+on:
+  push:
+    branches: [main, dev/merge]
+    paths:
+      - "pyproject.toml"
+      - "requirements.txt"
+      - "docs/requirements.txt"
+      - ".github/workflows/audit.yml"
+  pull_request:
+    paths:
+      - "pyproject.toml"
+      - "requirements.txt"
+      - "docs/requirements.txt"
+      - ".github/workflows/audit.yml"
+  schedule:
+    - cron: "0 0 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pip-audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - name: package
+            spec: ".[dep,mcp,train]"
+          - name: docs
+            spec: "-r docs/requirements.txt"
+    name: pip-audit (${{ matrix.target.name }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Install pip-audit
+        run: python -m pip install pip-audit==2.10.1
+
+      - name: Resolve dependencies
+        env:
+          SPEC: ${{ matrix.target.spec }}
+        run: |
+          # shellcheck disable=SC2086  # SPEC は "-r ファイル" のように分割して渡す
+          python -m pip install --dry-run --ignore-installed --quiet --report report.json $SPEC
+          python - <<'EOF'
+          import json
+          with open("report.json", encoding="utf-8") as f:
+              report = json.load(f)
+          with open("resolved.txt", "w", encoding="utf-8") as out:
+              for item in report["install"]:
+                  # ローカルのプロジェクト自体 (monaka) は PyPI 上の公開版ではないので除く
+                  if "dir_info" in item.get("download_info", {}):
+                      continue
+                  meta = item["metadata"]
+                  out.write(f"{meta['name']}=={meta['version']}\n")
+          EOF
+          cat resolved.txt
+
+      - name: Run pip-audit
+        # 一時的に除外している脆弱性 (transformers):
+        # pyproject.toml で transformers<5 に制限しているため、5.x でしか修正されない以下は解消できない。
+        # いずれも信頼できないモデル/設定 (Hub リポジトリ等) を読み込んだ場合に問題になるもの。
+        # transformers 5 系へ移行したらこの一覧を削除すること。
+        #   PYSEC-2025-217  (CVE-2025-14929) X-CLIP チェックポイント変換での任意コード実行 (修正版なし)
+        #   PYSEC-2026-2288 (CVE-2026-1839)  Trainer._load_rng_state の torch.load (torch>=2.6 では影響なし)
+        #   PYSEC-2026-2289 (CVE-2026-4372)  config.json の _attn_implementation_internal による任意コード実行
+        #   PYSEC-2026-2290 (CVE-2026-5241)  LightGlue 読み込みでの trust_remote_code 迂回
+        #   PYSEC-2026-3929 (CVE-2026-9856)  save_pretrained の chat_template によるパストラバーサル
+        #   PYSEC-2026-4174 (CVE-2026-80047) load_custom_generate のリモートコード書き込み
+        run: >-
+          python -m pip_audit --requirement resolved.txt --no-deps --disable-pip
+          --progress-spinner off --desc
+          --ignore-vuln PYSEC-2025-217
+          --ignore-vuln PYSEC-2026-2288
+          --ignore-vuln PYSEC-2026-2289
+          --ignore-vuln PYSEC-2026-2290
+          --ignore-vuln PYSEC-2026-3929
+          --ignore-vuln PYSEC-2026-4174
