@@ -323,13 +323,18 @@ class Bunsetsu(Span):
 
     @property
     def head_token(self) -> Optional[Token]:
-        """文節の主辞 (係り受け解析で "shead" が付与された短単位。なければ None)"""
+        """文節の主辞 (係り受け解析前は None)
+
+        係り受け解析で "shead" が付与された短単位。付与されていない場合 (ラベルを学習していないモデルなど) は、
+        品詞から決める (文節内の最後の内容語。 :py:meth:`~monaka.predictor.UDDepEncoder.guess_head` を参照)。
+        """
         if self.doc._rel is None:
             return None
         for i in range(self.start, self.end):
             if self.doc._rel[i] == "shead":
                 return Token(self.doc, i)
-        return None
+        from monaka.predictor import UDDepEncoder
+        return Token(self.doc, UDDepEncoder.guess_head(list(range(self.start, self.end)), self.doc._pos))
 
 
 class Doc:
@@ -733,7 +738,7 @@ class DependencyParser(Component):
 
     Args:
         model (Union[str, List[str]]): 係り受け解析モデルのフォルダへのパス、またはモデル名.
-            カンマ区切りかリストで複数指定した場合や、交差検定 (cv_0, cv_1, ...) のサブフォルダを持つフォルダを
+            カンマ区切りかリストで複数指定した場合や、交差検定 (cv_0, cv_1, ...) やシード違い (sd_0, sd_1, ...) のサブフォルダを持つフォルダを
             指定した場合は、平均アンサンブルで推論する.
         device (str, optional): "cpu" または GPU 番号. Defaults to "cpu".
         batch_size (int, optional): 推論時のバッチサイズ. Defaults to 8.
@@ -749,7 +754,7 @@ class DependencyParser(Component):
         self.device = device
         self.batch_size = batch_size
         self.left2right = left2right
-        # 複数のモデル (カンマ区切りや cv_* サブフォルダ) はアンサンブルする
+        # 複数のモデル (カンマ区切りや cv_* や sd_* などのサブフォルダ) はアンサンブルする
         self.predictor = DepPredictor(self.model_dirs)
 
     def __call__(self, doc: Doc) -> Doc:
@@ -764,7 +769,7 @@ class DependencyParser(Component):
             if len(doc) == 0:
                 continue
             bid = doc._chunk_index()
-            inputs.append(json.dumps({
+            inp = {
                 "sent_id": i,
                 "text": doc.text,
                 "tokens": list(doc._words),
@@ -772,7 +777,11 @@ class DependencyParser(Component):
                 "bid": bid,
                 "bunsetsu": [b.text for b in doc.bunsetsu],
                 "wlsp": ["_"] * len(doc),
-            }, ensure_ascii=False))
+            }
+            if doc._features is not None:
+                # CaboCha 形式で出力する短単位の素性
+                inp["unidic"] = [list(f) for f in doc._features]
+            inputs.append(json.dumps(inp, ensure_ascii=False))
         if inputs:
             for res in self.predictor.predict(inputs, "jsonl", _DICT_ENCODER, batch_size or self.batch_size,
                                               device=self.device, left2right=self.left2right):

@@ -94,6 +94,8 @@ Python 3.10 以上が必要です。 ``mcp`` extra を付けてインストー�
 
 ``parse`` の ``json`` では、文ごとに文節 (``id``, ``text``, ``head``, ``dep``, ``luw``) のリストを返します。
 ``head`` は係り先の文節番号 (根は ``-1``)、 ``dep`` は係り受け関係のラベル (根は ``root``) です。
+公開している係り受け解析モデル (``dep_bccwj_bert_attn`` など) は係り受け関係のラベルを推定しないため、
+根以外の ``dep`` は ``dep`` になります。
 
 .. note::
 
@@ -109,7 +111,7 @@ Claude Code から使う (ローカル)
 
 .. code-block:: sh
 
-    claude mcp add monaka -- monaka_mcp --dep-model <係り受けモデル>
+    claude mcp add monaka -- monaka_mcp --dep-model dep_bccwj_bert_attn
 
 Claude Desktop から使う (ローカル)
 ------------------------------------
@@ -122,7 +124,7 @@ Claude Desktop から使う (ローカル)
       "mcpServers": {
         "monaka": {
           "command": "monaka_mcp",
-          "args": ["--dep-model", "<係り受けモデル>"]
+          "args": ["--dep-model", "dep_bccwj_bert_attn"]
         }
       }
     }
@@ -137,7 +139,7 @@ Cloud Run で複数のインスタンスに振り分けられても動くよう�
 .. code-block:: sh
 
     export MONAKA_MCP_API_KEYS=<APIキー>
-    monaka_mcp --transport streamable-http --host 0.0.0.0 --dep-model <係り受けモデル> --preload
+    monaka_mcp --transport streamable-http --host 0.0.0.0 --dep-model dep_bccwj_bert_attn --preload
 
 ``--preload`` を付けると、起動時にモデルを読み込みます (最初のリクエストが遅くならないようにするため)。
 
@@ -163,8 +165,8 @@ Cloud Run で複数のインスタンスに振り分けられても動くよう�
    * - ``--model``
      - 長単位・文節解析モデル (既定: ``bccwj_core_bigbird``)
    * - ``--dep-model``
-     - 係り受け解析モデル。指定しない場合、 ``parse`` はエラーを返す。
-       カンマ区切りで複数指定するとアンサンブルする
+     - 係り受け解析モデル (例: 現代語は ``dep_bccwj_bert_attn`` 、古典語は ``dep_genji_bccwj_attn``)。
+       指定しない場合、 ``parse`` はエラーを返す。カンマ区切りで複数指定するとアンサンブルする
    * - ``--device``
      - ``cpu`` (既定) または GPU 番号
    * - ``--model-dir`` / ``--dic-dir``

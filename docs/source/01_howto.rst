@@ -173,6 +173,31 @@ GPU を使う場合は、先に `PyTorch の公式手順 <https://pytorch.org/ge
 
 ``doc.to_table()`` で、短単位ごとの解析結果を表で確認することもできます。
 
+4. 係り受け解析を試す
+---------------------
+
+文節係り受け解析には extras の ``dep`` が必要です(``pip install "monaka[dep]"``)。
+係り受け解析モデル ``dep_bccwj_bert_attn`` (約2GB)は、初回に自動でダウンロードされます。
+
+.. code-block:: sh
+
+    monaka parse bccwj_core_bigbird_cv0 子供が図書館で借りた本を読んでいる --dep-model dep_bccwj_bert_attn --output-format cabocha
+
+.. code-block:: python
+
+    nlp = monaka.load("bccwj_core_bigbird_cv0", dep_model="dep_bccwj_bert_attn")
+    doc = nlp("子供が図書館で借りた本を読んでいる")
+    for b in doc.bunsetsu:
+        print(b.text, "->", b.head.text if b.head else "ROOT")
+
+.. code-block:: text
+
+    子供が -> 読んでいる
+    図書館で -> 借りた
+    借りた -> 本を
+    本を -> 読んでいる
+    読んでいる -> ROOT
+
 次のステップ
 -------------
 

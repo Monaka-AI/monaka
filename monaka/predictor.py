@@ -393,6 +393,29 @@ class UDDepEncoder(DepEncoder):
     :py:class:`~Registrable` で呼び出す際は"ud"
     """
 
+    # 文節の主辞にならない品詞 (短単位品詞の大分類)
+    FUNCTION_POS = ("助詞", "助動詞", "補助記号", "空白", "接尾辞")
+
+    @classmethod
+    def guess_head(cls, indices, pos) -> int:
+        """文節の主辞を品詞から決める
+
+        文節内の最後の内容語 (助詞・助動詞・記号・接尾辞以外) を主辞とする。ただし「読んでいる」の「いる」のような
+        非自立可能の語よりは、それ以外の内容語を優先する。内容語がなければ先頭の語とする。
+
+        Args:
+            indices (numpy.ndarray): 文節に含まれる短単位の位置
+            pos (List[str]): 文全体の短単位品詞
+
+        Returns:
+            int: 主辞の位置
+        """
+        content = [i for i in indices if pos[i].split("-")[0] not in cls.FUNCTION_POS]
+        independent = [i for i in content if "非自立可能" not in pos[i]]
+        if independent:
+            return int(independent[-1])
+        return int(content[-1]) if content else int(indices[0])
+
     def encode(self, original, **kwargs) -> str:
         """
         モデルが出力する形式を受け取って、UD形式(conllu形式)に変換する
@@ -434,7 +457,8 @@ class UDDepEncoder(DepEncoder):
         hids = list()
         for i in range(np.max(bid)+1):
             ind = np.where(bid == i)
-            hid = indices[ind][np.where(rel[ind] == 'shead')][0]
+            sheads = indices[ind][np.where(rel[ind] == 'shead')]
+            hid = sheads[0] if len(sheads) > 0 else self.guess_head(indices[ind], original['pos'])
             hids.append(hid)
             for j in ind[0]:
                 if j == hid:
@@ -462,9 +486,13 @@ class UDDepEncoder(DepEncoder):
                 t['head'] = t['id'] -1
             if t['deprel'] == 'unk':
                 t['deprel'] = 'nmod'
+        for t in token_list:
+            if t['deprel'] in ('_', 'shead'):
+                # ラベルを学習していないモデルの出力 (UD の未分類の依存関係 dep とする)
+                t['deprel'] = 'dep'
 
         tlist = TokenList([Token(**t) for t in token_list])
-        tlist.metadata['sent_id'] = original['sent_id']
+        tlist.metadata['sent_id'] = str(original['sent_id'])
         tlist.metadata['text'] = original['text']
 
         return tlist.serialize()[:-1]
@@ -502,7 +530,7 @@ class CabochaDepEncoder(DepEncoder):
                     head = -1
                 out.append(f'* {bid} {head}D')
             feat = [f.replace(',', '，') for f in feat]
-            out.append(f"{token.strip()}\t{','.join(feat)}")
+            out.append(f"{token.strip()}\t{','.join(feat) if feat else '_'}")
         out.append('EOS')
         return '\n'.join(out)
             
@@ -2325,7 +2353,7 @@ class DepPredictor:
     Args:
         model_dir (Union[str, List[str]]):
             学習済みモデルのあるフォルダへのパス、またはそのリスト(複数の場合はアンサンブルされる)。
-            交差検定 (cv_0, cv_1, ...) のようにサブフォルダにモデルがあるフォルダを指定した場合は、
+            交差検定 (cv_0, cv_1, ...) やシード違い (sd_0, sd_1, ...) のようにサブフォルダにモデルがあるフォルダを指定した場合は、
             それらすべてをアンサンブルする。
             各モデルは同じ設定 (config.json) とラベル (labels.json, rels.json) で学習されている必要がある。
     """
@@ -2371,6 +2399,12 @@ class DepPredictor:
             self.rel_dic = json.load(f)
 
         self.inv_rel_dic = {v:k for k, v in self.rel_dic.items()}
+
+        # 係り受け関係ラベル・語のラベルの損失の重み (eps0, eps1) が 0 のモデルは、ラベルを学習していない
+        # (係り先のみを推定するモデル)。その場合はラベルを出力せず、文節の主辞は品詞から決める
+        model_config = self.config["model_config"]
+        self.use_rel = model_config.get("eps0", 1.0) > 0 and len(self.rel_dic) > 3
+        self.use_word_label = model_config.get("eps1", 1.0) > 0 and len(self.label_dic) > 3
 
     @staticmethod
     def find_model_dirs(model_dir: Union[str, List[str]]) -> List[str]:
@@ -2527,7 +2561,8 @@ class DepPredictor:
                     #deprel_out = deprel_out.permute((0,2,3,1)) # [batch, chunk_class, chunk_len, chunk_len] -> [batch, chunk_len, chunk_len, chunk_class]
                     #dep_pred = torch.argmax(dep_out, dim=-1)
                     softmax = torch.nn.functional.softmax
-                    deprel_out[:, self.rel_dic['root'], :, :] = -1000.
+                    if 'root' in self.rel_dic: # ラベルを学習していないモデルには root ラベルがない
+                        deprel_out[:, self.rel_dic['root'], :, :] = -1000.
                     rel_pred = torch.argmax(deprel_out, dim=1) #[batch, chunk_len, chunk_len]
                     shead_ids = [i for k, i in self.label_dic.items() if 'shead' in k]
                     wrd_shead_np = softmax(word_out[:, :, shead_ids], dim=-1).detach().cpu().numpy()
@@ -2538,11 +2573,11 @@ class DepPredictor:
                     dep_pred_np = dep_prob.detach().cpu().numpy()
                     rel_pred_np = rel_pred.detach().cpu().numpy()
                     wrd_pred_np = wrd_pred.detach().cpu().numpy()
-                    nulls = ['_' for _ in data['tokens']]
+                    nulls = [['_' for _ in tokens] for tokens in data['tokens']]
 
                     for depp, relp, wrdp, shp, bnst, pos, tokens, bid, sentid, text, upos, misc, lemma, undc in zip(dep_pred_np, rel_pred_np, wrd_pred_np, wrd_shead_np, 
                             data['bunsetsu'], data['pos'], data['tokens'], data['bid'], data['sent_id'], data['text'], 
-                            data.get('upos', nulls), data.get('misc', nulls), data.get('lemma', nulls), data.get('unidic', nulls)):
+                            data.get('upos', nulls), data.get('misc', nulls), data.get('lemma', nulls), data.get('unidic', [[[] for _ in tokens] for tokens in data['tokens']])):
                         res = {
                             "sent_id": sentid,
                             "text": text,
@@ -2581,8 +2616,13 @@ class DepPredictor:
                         #for i in range(depp.shape[0]):
                         #    depp[i, i] = -1000.
                         #dep = np.argmax(depp, axis=-1)
-                        res['rel'] = [self.inv_label_dic.get(v, 'nmod') for v,_ in zip(wrdp, tokens)]
-                        res['dependency'] = [{"id": i, "head": int(u) -1 if u > 0 else root, "rel": self.inv_rel_dic.get(v[u-1], 'nmod')} for i, (u,v,_) in enumerate(zip(heads[1:], relp, bnst))]
+                        if self.use_word_label:
+                            res['rel'] = [self.inv_label_dic.get(v, 'nmod') for v,_ in zip(wrdp, tokens)]
+                        else:
+                            res['rel'] = ['_' for _ in tokens]
+                        res['dependency'] = [{"id": i, "head": int(u) -1 if u > 0 else root,
+                                              "rel": self.inv_rel_dic.get(v[u-1], 'nmod') if self.use_rel else 'dep'}
+                                             for i, (u,v,_) in enumerate(zip(heads[1:], relp, bnst))]
                         for d in res['dependency']:
                             if d['id'] == d['head']:
                                 d['head'] = root

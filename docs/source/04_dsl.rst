@@ -91,7 +91,7 @@ spaCy に似た書き方で Python から扱うためのライブラリです。
 
     nlp = Pipeline(dic="wabun", device="0")            # 中古和文の UniDic、GPU 0 番
     nlp.add_pipe("luw", model="heian_all_bigbird")
-    nlp.add_pipe("dependency", model="/path/to/dep_model")
+    nlp.add_pipe("dependency", model="dep_genji_bccwj_attn")
 
     print(nlp.pipe_names)    # ['luw', 'dependency']
 
@@ -100,7 +100,7 @@ spaCy に似た書き方で Python から扱うためのライブラリです。
 .. code-block:: python
 
     nlp = monaka.load("bccwj_core_bigbird", dic="gendai",
-                      dep_model="/path/to/dep_model", lemma_model="/path/to/lemma_model",
+                      dep_model="dep_bccwj_bert_attn", lemma_model="/path/to/lemma_model",
                       device="cpu")
 
 ``Pipeline`` 、 ``load`` の主な引数は以下の通りです。
@@ -243,16 +243,25 @@ Span (長単位) / Bunsetsu (文節)
    * - ``bunsetsu.head`` 、 ``bunsetsu.dep`` 、 ``bunsetsu.children``
      - 係り先の文節(根は ``None``)、係り受け関係ラベル(根は ``root``)、この文節に係る文節
    * - ``bunsetsu.head_token``
-     - 文節の主辞の短単位
+     - 文節の主辞の短単位(係り受け解析で推定した主辞。推定しないモデルでは品詞から決めた主辞)
 
 係り受け解析の結果は以下のように参照できます。
 
 .. code-block:: python
 
-    nlp = monaka.load("bccwj_core_bigbird", dep_model="/path/to/dep_model")
+    nlp = monaka.load("bccwj_core_bigbird", dep_model="dep_bccwj_bert_attn")
     doc = nlp("今日はいい天気ですね")
     for b in doc.bunsetsu:
-        print(b.text, "->", b.head.text if b.head else "ROOT", b.dep)
+        print(b.text, "->", b.head.text if b.head else "ROOT", b.dep, b.head_token.text)
+
+.. code-block:: text
+
+    今日は -> 天気ですね dep 今日
+    いい -> 天気ですね dep いい
+    天気ですね -> ROOT root 天気
+
+公開している係り受け解析モデルは係り先のみを推定し、係り受け関係のラベルは推定しません
+(根以外は ``dep``。 :ref:`dependency-parsing` を参照)。
 
 出力と保存
 ===========

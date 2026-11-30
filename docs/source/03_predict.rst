@@ -122,6 +122,25 @@ MeCab 用の UniDic が既に環境にインストールされている場合は
      - nlp-waseda/bigbird-base-japanese を CHJ 収録の明治期の明六雑誌で学習したモデル。お試しリリース。
      - Apache License 2.0
 
+文節係り受け解析(:ref:`dependency-parsing`)のモデルは以下の通りです。
+いずれも cl-tohoku/bert-base-japanese-whole-word-masking をファインチューニングしたもので、
+元モデルのライセンスを継承して CC BY-SA 3.0 で公開しています。
+1つのアーカイブに3つのモデルが含まれ、モデル名を指定すると3モデルのアンサンブルで解析します。
+
+.. list-table::
+   :header-rows: 1
+
+   * - モデル名
+     - 説明
+     - ライセンス
+   * - dep_bccwj_bert_attn
+     - UD_Japanese-BCCWJ で学習した現代語のモデル。乱数シードを変えて学習した ``sd_0`` 〜 ``sd_2`` を含みます。
+     - CC BY-SA 3.0
+   * - dep_genji_bccwj_attn
+     - 源氏物語の UD データと UD_Japanese-BCCWJ を合わせて学習した古典語向けのモデル。
+       3分割交差検定の ``cv_0`` 〜 ``cv_2`` を含みます。
+     - CC BY-SA 3.0
+
 .. _data-dirs:
 
 辞書・モデルの置き場所
@@ -181,7 +200,7 @@ UniDic 辞書と解析モデルの置き場所は、それぞれ環境変数か�
 
 Monaka は複数のモデルの出力を平均するアンサンブルで解析します。
 
-* フォルダ内に ``config.json`` がなく、サブフォルダ(``cv_0`` 、 ``cv_1`` …)にモデルがある場合は、
+* フォルダ内に ``config.json`` がなく、サブフォルダ(``cv_0`` 、 ``cv_1`` …や ``sd_0`` 、 ``sd_1`` …)にモデルがある場合は、
   それらすべてを自動でアンサンブルします。
 * モデル名やパスをカンマ区切りで並べると、それらをアンサンブルします。
 
@@ -201,10 +220,11 @@ MCP サーバーの ``--dep-model``)。係り先は各モデルの確率の平�
 
 .. code-block:: sh
 
-    # cv_0, cv_1, ... のサブフォルダを持つフォルダを指定すると、すべてをアンサンブルする
-    monaka predict-dep /path/to/dep_model input.jsonl --encoder-name cabocha
-    # カンマ区切りで複数のモデルを指定する
-    monaka predict-dep /path/to/dep_cv0,/path/to/dep_cv1 input.jsonl
+    # dep_bccwj_bert_attn は sd_0 〜 sd_2 の3モデルのアンサンブル
+    monaka parse bccwj_core_bigbird 今日はいい天気ですね --dep-model dep_bccwj_bert_attn
+    # カンマ区切りで一部のモデルだけを指定する
+    monaka parse bccwj_core_bigbird 今日はいい天気ですね \
+        --dep-model ~/.cache/monaka/dep_bccwj_bert_attn/sd_0,~/.cache/monaka/dep_bccwj_bert_attn/sd_1
 
 文の解析 (parse)
 =================
@@ -250,6 +270,85 @@ JSON-L ファイルの解析 (predict)
     monaka predict bccwj_core_bigbird input.jsonl --device 0 --batch 16 > output.jsonl
 
 オプションは ``monaka parse`` と同じです。
+
+.. _dependency-parsing:
+
+文節係り受け解析
+=================
+
+``monaka parse`` に ``--dep-model`` で係り受け解析モデルを指定すると、長単位・文節境界解析の後に
+文節係り受け解析を行います。係り受け解析には extras の ``dep`` が必要です(``pip install "monaka[dep]"``)。
+モデル名を指定した場合、未インストールであれば自動でダウンロードされます(各モデル約2GB)。
+
+.. code-block:: sh
+
+    monaka parse bccwj_core_bigbird 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format cabocha
+
+.. code-block:: text
+
+    #! DOCATTR	<sent_id># sent_id = 0</sent_id>
+    * 0 2D
+    今日	名詞,普通名詞,副詞可能,*,*,*,キョウ,今日,今日,...
+    は	助詞,係助詞,*,*,*,*,ハ,は,は,...
+    * 1 2D
+    いい	形容詞,非自立可能,*,*,形容詞,連体形-一般,ヨイ,良い,いい,...
+    * 2 -1D
+    天気	名詞,普通名詞,一般,*,*,*,テンキ,天気,天気,...
+    です	助動詞,*,*,*,助動詞-デス,終止形-一般,デス,です,です,...
+    ね	助詞,終助詞,*,*,*,*,ネ,ね,ね,...
+    EOS
+
+古典語は、時代に合った UniDic 辞書と古典語向けのモデルを指定します。
+
+.. code-block:: sh
+
+    monaka parse heian_all_bigbird 今は昔竹取の翁といふものありけり --dic wabun --dep-model dep_genji_bccwj_attn
+
+``--dep-model`` を指定した場合の出力形式(``--output-format``)は以下の通りです。
+
+.. list-table::
+   :header-rows: 1
+
+   * - 指定名
+     - 説明
+   * - jsonl
+     - 長単位・文節境界解析の JSON に、文節(``bunsetsu``)、文節の係り受け(``dependency``)、
+       短単位ごとのラベル(``rel``)を加えたもの。デフォルト。
+   * - cabocha
+     - CaboCha 形式。文節行は ``* 文節番号 係り先D`` (根の係り先は ``-1``)
+   * - conllu
+     - UD の CoNLL-U 形式。文節の主辞が係り先の文節の主辞に係り、文節内の語は主辞に係ります。
+
+``dependency`` は文節ごとの ``{"id": 文節番号, "head": 係り先の文節番号, "rel": 係り受け関係}`` のリストです
+(根は ``head`` が自分自身、 ``rel`` が ``root``)。
+
+.. code-block:: text
+
+    {"bunsetsu": ["今日は", "いい", "天気ですね"],
+     "dependency": [{"id": 0, "head": 2, "rel": "dep"}, {"id": 1, "head": 2, "rel": "dep"}, {"id": 2, "head": 2, "rel": "root"}], ...}
+
+.. note::
+
+    現在公開している係り受け解析モデル(``dep_bccwj_bert_attn`` 、 ``dep_genji_bccwj_attn``)は係り先のみを学習したモデルで、
+    係り受け関係のラベル(``nsubj`` 、 ``obj`` など)は推定しません。係り受け関係は根が ``root`` 、それ以外は
+    UD の未分類の関係 ``dep`` となり、短単位ごとのラベル(``rel``)は ``_`` になります。
+    CoNLL-U 形式などで使う文節の主辞は、品詞から決めます(文節内の最後の内容語。助詞・助動詞・補助記号・接尾辞は除き、
+    非自立可能の語よりそれ以外の語を優先)。
+
+すでに文節に区切られたデータ(1行1文の JSON)を係り受け解析する場合は ``monaka predict-dep`` を使います。
+各行には短単位(``tokens``)、短単位品詞(``pos``)、各短単位の文節番号(``bid``)、文節(``bunsetsu``)が必要です。
+短単位品詞は UniDic の品詞と活用型をつなげたもの(例: ``動詞-一般-五段-マ行``)です。
+
+.. code-block:: json
+
+    {"sent_id": 0, "text": "子供が本を読む", "tokens": ["子供", "が", "本", "を", "読む"],
+     "pos": ["名詞-普通名詞-一般", "助詞-格助詞", "名詞-普通名詞-一般", "助詞-格助詞", "動詞-一般-五段-マ行"],
+     "bid": [0, 0, 1, 1, 2], "bunsetsu": ["子供が", "本を", "読む"]}
+
+.. code-block:: sh
+
+    monaka predict-dep dep_bccwj_bert_attn input.jsonl                        # JSON-L で出力
+    monaka predict-dep dep_bccwj_bert_attn input.jsonl --encoder-name ud      # CoNLL-U 形式で出力
 
 出力形式
 =========
@@ -338,6 +437,9 @@ MeCab 形式のフォーマット指定
    * - ``--tokenizer``
      - mecab
      - 短単位解析器
+   * - ``--dep-model``
+     -
+     - 係り受け解析モデル。指定すると文節係り受け解析も行います(:ref:`dependency-parsing`)
    * - ``--node-format`` / ``--unk-format`` / ``--bos-format`` / ``--eos-format``
      -
      - ``mecab`` 形式での、語・未知語・文頭・文末の出力フォーマット

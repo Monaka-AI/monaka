@@ -169,6 +169,31 @@ monaka parse {model} 今日はいい天気ですね --output-format mecab --node
 | %b     | Bunsetsu boundary flag |
 | %l     | LUW PoS tag |
 
+### Bunsetsu dependency parsing
+
+Add `--dep-model` to parse Bunsetsu dependencies after LUW and Bunsetsu analysis (requires the `dep` extra: `pip install "monaka[dep]"`).
+The dependency model (about 2GB) is downloaded automatically. Output formats are `jsonl` (default), `cabocha` and `conllu`.
+```sh
+monaka parse {model} 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format cabocha
+
+#! DOCATTR	<sent_id># sent_id = 0</sent_id>
+* 0 2D
+今日	名詞,普通名詞,副詞可能,*,*,*,キョウ,今日,今日,...
+は	助詞,係助詞,*,*,*,*,ハ,は,は,...
+* 1 2D
+いい	形容詞,非自立可能,*,*,形容詞,連体形-一般,ヨイ,良い,いい,...
+* 2 -1D
+天気	名詞,普通名詞,一般,*,*,*,テンキ,天気,天気,...
+です	助動詞,*,*,*,助動詞-デス,終止形-一般,デス,です,です,...
+ね	助詞,終助詞,*,*,*,*,ネ,ね,ね,...
+EOS
+```
+Use `dep_genji_bccwj_attn` for classical Japanese (e.g. `--dic wabun`).
+The published dependency models predict dependency heads only, not relation labels:
+the relation is `root` for the root and `dep` (unspecified dependency in UD) for the others.
+In the CoNLL-U output, the head word of each Bunsetsu is chosen from its PoS (the last content word).
+`monaka predict-dep` parses JSON-L input that is already split into Bunsetsu (see `docs/source/03_predict.rst`).
+
 ## Python API (pipeline DSL)
 
 `monaka.dsl` provides a spaCy-like pipeline for SUW (short unit word), LUW (long unit word), Bunsetsu and Bunsetsu dependency analysis.
@@ -187,11 +212,12 @@ print([b.text for b in doc.bunsetsu])   # Bunsetsu: ['今日は', 'いい', '天
 print(doc.to_table())                   # all annotations as a table
 ```
 
-Add components to a pipeline (`dependency` and `luw_lemma` require their own trained models, and `dependency` requires the `dep` extra):
+Add components to a pipeline (`dependency` and `luw_lemma` require their own trained models, and `dependency` requires the `dep` extra.
+Published dependency models: `dep_bccwj_bert_attn` for modern Japanese, `dep_genji_bccwj_attn` for classical Japanese):
 ```python
 nlp = monaka.Pipeline(dic="wabun", device="0")         # UniDic for Heian Japanese, GPU 0
 nlp.add_pipe("luw", model="heian_all_bigbird")          # LUW and Bunsetsu
-nlp.add_pipe("dependency", model="/path/to/dep_model")  # Bunsetsu dependency
+nlp.add_pipe("dependency", model="dep_genji_bccwj_attn")  # Bunsetsu dependency
 
 doc = nlp("今は昔竹取の翁といふものありけり")
 for b in doc.bunsetsu:
@@ -277,21 +303,21 @@ Long text is split into sentences on line breaks and `。．！？!?` (not insid
 
 Use it locally from Claude Code (stdio):
 ```sh
-claude mcp add monaka -- monaka_mcp --dep-model <dependency model>
+claude mcp add monaka -- monaka_mcp --dep-model dep_bccwj_bert_attn
 ```
 
 Or from Claude Desktop (`claude_desktop_config.json`):
 ```json
 {
   "mcpServers": {
-    "monaka": {"command": "monaka_mcp", "args": ["--dep-model", "<dependency model>"]}
+    "monaka": {"command": "monaka_mcp", "args": ["--dep-model", "dep_bccwj_bert_attn"]}
   }
 }
 ```
 
 Serve it over HTTP (Streamable HTTP, endpoint `/mcp`, port from `--port` or `PORT`), e.g. on Cloud Run:
 ```sh
-MONAKA_MCP_API_KEYS=<key> monaka_mcp --transport streamable-http --host 0.0.0.0 --dep-model <dependency model> --preload
+MONAKA_MCP_API_KEYS=<key> monaka_mcp --transport streamable-http --host 0.0.0.0 --dep-model dep_bccwj_bert_attn --preload
 claude mcp add --transport http monaka https://<host>/mcp --header "Authorization: Bearer <key>"
 ```
 
@@ -321,13 +347,15 @@ Available models:
 |------|-------------|---------|
 | bccwj_core_bigbird | nlp-waseda/bigbird-base-japanese trained on BCCWJ1 core data. Ensemble of the three cross-validation models `bccwj_core_bigbird_cv0`, `_cv1` and `_cv2` (each can also be used alone). BCCWJ2 official model. | Apache License 2.0 |
 | modern_kamrakura_PB_modern_bigbird | nlp-waseda/bigbird-base-japanese trained on CHJ Meiroku-zasshi (Meiji period). Sample release. | Apache License 2.0 |
+| dep_bccwj_bert_attn | Bunsetsu dependency model. cl-tohoku/bert-base-japanese-whole-word-masking trained on UD_Japanese-BCCWJ. Ensemble of three models trained with different random seeds (`sd_0`, `sd_1`, `sd_2`). | CC BY-SA 3.0 |
+| dep_genji_bccwj_attn | Bunsetsu dependency model for classical Japanese. cl-tohoku/bert-base-japanese-whole-word-masking trained on UD data of the Tale of Genji and UD_Japanese-BCCWJ. Ensemble of the three cross-validation models `cv_0`, `cv_1`, `cv_2`. | CC BY-SA 3.0 |
 
 See the datastore repository for the latest list.
 
 ### Ensemble
 
 `parse` and `predict` average the outputs of multiple models (ensemble).
-A model whose directory contains several sub-models (e.g. `cv_0`, `cv_1`, ...) is ensembled automatically.
+A model whose directory contains several sub-models (e.g. `cv_0`, `cv_1`, ... or `sd_0`, `sd_1`, ...) is ensembled automatically.
 You can also combine models explicitly with a comma-separated list of names or paths:
 ```sh
 monaka parse bccwj_core_bigbird_cv0,bccwj_core_bigbird_cv1 今日はいい天気ですね

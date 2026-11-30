@@ -311,7 +311,7 @@ def download_github_model(name: str, force: bool = False, model_dir: Optional[st
 def find_model_dirs(path: str) -> List[str]:
     """path 以下にある学習済みモデルフォルダ(config.json を含むフォルダ)を返す
 
-    path 自体がモデルフォルダならそれを、交差検定 (cv_0, cv_1, ...) のように
+    path 自体がモデルフォルダならそれを、交差検定 (cv_0, cv_1, ...) やシード違い (sd_0, sd_1, ...) のように
     サブフォルダにモデルがある場合はそれらすべてを返す。
     """
     if os.path.isfile(os.path.join(path, "config.json")):
@@ -467,6 +467,9 @@ def parse(model: str, inputs: List[str], device: str="cpu", batch: int=8, output
           bos_format: str='',
           dic_dir: Optional[str] = DIC_DIR_OPTION,
           model_dir_root: Optional[str] = MODEL_DIR_OPTION,
+          dep_model: Optional[str] = typer.Option(None, "--dep-model",
+                                                  help="係り受け解析モデル (例: dep_bccwj_bert_attn)。指定すると文節係り受け解析も行う。"
+                                                       "出力形式は jsonl, cabocha, conllu"),
           ):
     """文(または文が1行ずつ書かれたファイル)を解析する
 
@@ -474,13 +477,19 @@ def parse(model: str, inputs: List[str], device: str="cpu", batch: int=8, output
     カンマ区切りで複数指定するとアンサンブルして推論する。モデル名が未インストールの場合は
     https://github.com/Monaka-AI/datastore からモデル置き場 (--model-dir) に自動でダウンロードする。
     --dic には辞書名 (辞書置き場 --dic-dir 内のフォルダ名) か、辞書フォルダへのパスを指定する。
+    --dep-model を指定すると、長単位・文節境界解析の後に文節係り受け解析を行う
+    (モデルの指定方法は MODEL と同じ。extras の dep が必要)。
     """
-    predictor = EnsemblePredictor(resolve_model_dirs(model, model_dir=model_dir_root), device=device)
     if len(inputs) == 1 and os.path.exists(inputs[0]):
         with open(inputs[0]) as f:
             inputs_ = [line.strip() for line in f]
     else:
         inputs_ = inputs
+    if dep_model is not None:
+        _parse_with_dep(model, dep_model, inputs_, device=device, batch=batch, output_format=output_format,
+                        tokenizer=tokenizer, dic=dic, dic_dir=dic_dir, model_dir_root=model_dir_root)
+        return
+    predictor = EnsemblePredictor(resolve_model_dirs(model, model_dir=model_dir_root), device=device)
     meta = list()
     m = list()
     inps = list()
@@ -495,6 +504,55 @@ def parse(model: str, inputs: List[str], device: str="cpu", batch: int=8, output
         if len(m) > 0:
             print('\n'.join(m))
         print(r.rstrip())
+
+DEP_OUTPUT_FORMATS = ("jsonl", "cabocha", "conllu")
+
+
+def _parse_with_dep(model: str, dep_model: str, inputs: List[str], device: str, batch: int, output_format: str,
+                    tokenizer: str, dic: str, dic_dir: Optional[str], model_dir_root: Optional[str]):
+    """長単位・文節境界解析と文節係り受け解析を続けて行い、結果を出力する (monaka parse --dep-model)"""
+    if output_format not in DEP_OUTPUT_FORMATS:
+        raise typer.BadParameter(f"--output-format must be one of {', '.join(DEP_OUTPUT_FORMATS)} with --dep-model")
+    if tokenizer != "mecab":
+        raise typer.BadParameter("--dep-model supports only the mecab tokenizer")
+    from monaka import dsl
+    nlp = dsl.Pipeline(dic=dic, dic_dir=dic_dir, device=device, model_dir=model_dir_root)
+    nlp.add_pipe("luw", model=model, batch_size=batch)
+    nlp.add_pipe("dependency", model=dep_model, batch_size=batch)
+
+    # "#" で始まる行はメタ情報としてそのまま出力する
+    meta, m, texts = list(), list(), list()
+    for inp in inputs:
+        if inp.startswith("#"):
+            m.append(inp)
+            continue
+        texts.append(inp)
+        meta.append(m)
+        m = list()
+    for i, (m, doc) in enumerate(zip(meta, nlp.pipe(texts))):
+        if len(m) > 0:
+            print("\n".join(m))
+        if output_format == "jsonl":
+            res = json.loads(doc.format("jsonl"))
+            if doc._dep_raw is not None:
+                res["bunsetsu"] = doc._dep_raw["bunsetsu"]
+                res["dependency"] = doc._dep_raw["dependency"]
+                res["rel"] = doc._dep_raw["rel"]
+            print(json.dumps(res, ensure_ascii=False))
+        elif doc._dep_raw is None:
+            # 空文など係り受け解析の対象にならなかった文
+            print("EOS" if output_format == "cabocha" else "")
+        else:
+            out = doc.format(output_format)
+            # sent_id は内部のバッチごとの番号なので、入力全体での文番号に置き換える
+            if output_format == "conllu":
+                out = out.replace(f"# sent_id = {doc._dep_raw['sent_id']}\n", f"# sent_id = {i}\n", 1)
+            else:
+                out = out.replace(f"# sent_id = {doc._dep_raw['sent_id']}</sent_id>", f"# sent_id = {i}</sent_id>", 1)
+            print(out.rstrip())
+            if output_format == "conllu":
+                print()
+
 
 @app.command()
 def request(inputs: List[str], model: str="all_in_one", server:str="http://127.0.0.1:5000", output_format: str="jsonl",
@@ -643,7 +701,7 @@ def evaluate_lemma(testfile: str, predfile: str, output_format: OutputFormat=Out
 
 
 @app.command()
-def predict_dep(model_dir: str = typer.Argument(..., metavar="MODEL", help="係り受け解析モデル (フォルダへのパスかモデル名。カンマ区切りで複数指定するか、cv_* サブフォルダを持つフォルダを指定するとアンサンブルする)"),
+def predict_dep(model_dir: str = typer.Argument(..., metavar="MODEL", help="係り受け解析モデル (フォルダへのパスかモデル名。カンマ区切りで複数指定するか、複数のモデルをサブフォルダ (cv_*, sd_* など) に持つフォルダを指定するとアンサンブルする)"),
                 input: Path = typer.Argument(...), decoder_name:str='jsonl', encoder_name:str='jsonl', batch_size:int=8, device:str='cpu',
                 model_dir_root: Optional[str] = MODEL_DIR_OPTION):
     """文節係り受け解析を行う (入力は1行1文の JSON)"""
