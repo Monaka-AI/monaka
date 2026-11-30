@@ -163,7 +163,8 @@ Cloud Run で複数のインスタンスに振り分けられても動くよう�
    * - ``--model``
      - 長単位・文節解析モデル (既定: ``bccwj_core_bigbird``)
    * - ``--dep-model``
-     - 係り受け解析モデル。指定しない場合、 ``parse`` はエラーを返す
+     - 係り受け解析モデル。指定しない場合、 ``parse`` はエラーを返す。
+       カンマ区切りで複数指定するとアンサンブルする
    * - ``--device``
      - ``cpu`` (既定) または GPU 番号
    * - ``--model-dir`` / ``--dic-dir``
@@ -183,7 +184,7 @@ Cloud Run で複数のインスタンスに振り分けられても動くよう�
    * - ``MONAKA_MCP_MODEL``
      - 長単位・文節解析モデル (既定: ``bccwj_core_bigbird``)
    * - ``MONAKA_MCP_DEP_MODEL``
-     - 係り受け解析モデル
+     - 係り受け解析モデル (カンマ区切りで複数指定するとアンサンブル)
    * - ``MONAKA_MCP_DEVICE``
      - ``cpu`` または GPU 番号 (既定: ``cpu``)
    * - ``MONAKA_MCP_DICTIONARIES``

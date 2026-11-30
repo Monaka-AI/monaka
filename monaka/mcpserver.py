@@ -22,7 +22,7 @@ Claude などの MCP クライアントから、Monaka の文節区切り・長�
 設定 (コマンドライン引数、または環境変数):
 
 * ``MONAKA_MCP_MODEL``: 長単位・文節解析モデル (既定: bccwj_core_bigbird)
-* ``MONAKA_MCP_DEP_MODEL``: 係り受け解析モデル (未指定の場合 parse は使えない)
+* ``MONAKA_MCP_DEP_MODEL``: 係り受け解析モデル (未指定の場合 parse は使えない。カンマ区切りで複数指定するとアンサンブル)
 * ``MONAKA_MCP_DEVICE``: "cpu" または GPU 番号 (既定: cpu)
 * ``MONAKA_MCP_DICTIONARIES``: 利用を許可する辞書名 (カンマ区切り。既定: すべて)
 * ``MONAKA_MCP_MAX_CHARS``: 1回の呼び出しの最大文字数 (既定: 5000)

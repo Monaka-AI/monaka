@@ -643,8 +643,11 @@ def evaluate_lemma(testfile: str, predfile: str, output_format: OutputFormat=Out
 
 
 @app.command()
-def predict_dep(model_dir: Path, input: Path, decoder_name:str='jsonl', encoder_name:str='jsonl', batch_size:int=8, device:str='cpu'):
-    predictor = DepPredictor(model_dir=model_dir)
+def predict_dep(model_dir: str = typer.Argument(..., metavar="MODEL", help="係り受け解析モデル (フォルダへのパスかモデル名。カンマ区切りで複数指定するか、cv_* サブフォルダを持つフォルダを指定するとアンサンブルする)"),
+                input: Path = typer.Argument(...), decoder_name:str='jsonl', encoder_name:str='jsonl', batch_size:int=8, device:str='cpu',
+                model_dir_root: Optional[str] = MODEL_DIR_OPTION):
+    """文節係り受け解析を行う (入力は1行1文の JSON)"""
+    predictor = DepPredictor(model_dir=resolve_model_dirs(model_dir, model_dir=model_dir_root))
     with open(input) as f:
         input_ = [line for line in f]
     for i, res in enumerate(predictor.predict(input_, decoder_name, encoder_name, batch_size, device)):

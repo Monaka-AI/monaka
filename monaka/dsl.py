@@ -732,7 +732,9 @@ class DependencyParser(Component):
     文節境界が必要なため、 "luw" コンポーネントの後に置く。
 
     Args:
-        model (str): 係り受け解析モデルのフォルダへのパス、またはモデル名.
+        model (Union[str, List[str]]): 係り受け解析モデルのフォルダへのパス、またはモデル名.
+            カンマ区切りかリストで複数指定した場合や、交差検定 (cv_0, cv_1, ...) のサブフォルダを持つフォルダを
+            指定した場合は、平均アンサンブルで推論する.
         device (str, optional): "cpu" または GPU 番号. Defaults to "cpu".
         batch_size (int, optional): 推論時のバッチサイズ. Defaults to 8.
         left2right (bool, optional): 係り先を文末方向に限定する. Defaults to False.
@@ -742,14 +744,13 @@ class DependencyParser(Component):
     def __init__(self, model: str, device: str = "cpu", batch_size: int = 8, left2right: bool = False,
                  model_dir: Optional[str] = None) -> None:
         from monaka.predictor import DepPredictor
-        dirs = _resolve(model, model_dir)
-        if len(dirs) > 1:
-            logger.warning(f"dependency model does not support ensemble. use {dirs[0]}")
-        self.model_dir = dirs[0]
+        self.model_dirs = _resolve(model, model_dir)
+        self.model_dir = self.model_dirs[0]
         self.device = device
         self.batch_size = batch_size
         self.left2right = left2right
-        self.predictor = DepPredictor(self.model_dir)
+        # 複数のモデル (カンマ区切りや cv_* サブフォルダ) はアンサンブルする
+        self.predictor = DepPredictor(self.model_dirs)
 
     def __call__(self, doc: Doc) -> Doc:
         return next(self.pipe([doc]))
@@ -1066,7 +1067,7 @@ def load(model: Union[str, List[str], None] = "bccwj_core_bigbird", dic: str = "
     Args:
         model: 長単位・文節解析モデル名またはパス (None の場合は短単位解析のみ). Defaults to "bccwj_core_bigbird".
         dic: UniDic 辞書名またはパス. Defaults to "gendai".
-        dep_model: 係り受け解析モデル (省略時は係り受け解析を行わない).
+        dep_model: 係り受け解析モデル (省略時は係り受け解析を行わない). 複数指定するとアンサンブルする.
         lemma_model: 長単位語彙素推定モデル (省略時は推定を行わない).
         device: "cpu" または GPU 番号. Defaults to "cpu".
         dic_dir: 辞書置き場. 省略時は環境変数 MONAKA_DIC_DIR、なければ ~/.cache/monaka.

@@ -75,7 +75,7 @@ spaCy に似た書き方で Python から扱うためのライブラリです。
      - ``model`` 、 ``device`` 、 ``batch_size`` 、 ``model_dir``
    * - dependency
      - :py:class:`~monaka.dsl.DependencyParser`
-     - 文節係り受け解析。 ``luw`` の後に置きます。extras の ``dep`` が必要です
+     - 文節係り受け解析(複数モデルのアンサンブル可)。 ``luw`` の後に置きます。extras の ``dep`` が必要です
        (``pip install "monaka[dep]"``)。
      - ``model`` 、 ``device`` 、 ``batch_size`` 、 ``left2right`` 、 ``model_dir``
    * - luw_lemma

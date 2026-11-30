@@ -193,6 +193,19 @@ Monaka は複数のモデルの出力を平均するアンサンブルで解析�
 アンサンブルする複数のモデルは、同じラベル体系(``labels.json``)で学習されている必要があります。
 ラベルや設定は、指定した最初のモデルのものが使われます。
 
+文節係り受け解析のモデルも、同じ方法でアンサンブルできます(``monaka predict-dep`` 、DSL の ``dependency`` コンポーネント、
+MCP サーバーの ``--dep-model``)。係り先は各モデルの確率の平均、係り受け関係ラベルは各モデルの出力の平均から求めます。
+係り受け解析モデルでは、設定(``config.json`` の ``model_name`` と ``model_config``)と
+ラベル(``labels.json`` 、 ``rels.json`` 、 ``pos.json``)がすべてのモデルで一致している必要があり、
+異なる場合はエラーになります。
+
+.. code-block:: sh
+
+    # cv_0, cv_1, ... のサブフォルダを持つフォルダを指定すると、すべてをアンサンブルする
+    monaka predict-dep /path/to/dep_model input.jsonl --encoder-name cabocha
+    # カンマ区切りで複数のモデルを指定する
+    monaka predict-dep /path/to/dep_cv0,/path/to/dep_cv1 input.jsonl
+
 文の解析 (parse)
 =================
 

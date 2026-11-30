@@ -23,7 +23,7 @@ import ipadic
 import fugashi
 import numpy as np
 
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Union
 from registrable import Registrable
 
 from torch.utils.data import DataLoader
@@ -2318,15 +2318,25 @@ def _import_chu_liu_edmonds():
 class DepPredictor:
     """係り受け解析の推論の実行
 
+    複数のモデルを指定すると、平均アンサンブルで推論する。
+    係り先は各モデルの確率 (softmax) の平均、係り受け関係と語のラベルは各モデルの出力 (logit) の平均を用いる。
+    モデルが1つの場合の結果は、アンサンブルしない場合と同じになる。
+
     Args:
-        model_dir (str): 学習済みモデルのあるフォルダへのパス
+        model_dir (Union[str, List[str]]):
+            学習済みモデルのあるフォルダへのパス、またはそのリスト(複数の場合はアンサンブルされる)。
+            交差検定 (cv_0, cv_1, ...) のようにサブフォルダにモデルがあるフォルダを指定した場合は、
+            それらすべてをアンサンブルする。
+            各モデルは同じ設定 (config.json) とラベル (labels.json, rels.json) で学習されている必要がある。
     """
 
-    def __init__(self, model_dir: str) -> None:
+    def __init__(self, model_dir: Union[str, List[str]]) -> None:
 
         _import_chu_liu_edmonds() # 依存パッケージがない場合は早めにエラーにする
-        self.model_dir = model_dir
-        
+        self.model_dirs = self.find_model_dirs(model_dir)
+        self.model_dir = self.model_dirs[0]
+        model_dir = self.model_dir
+
         with open(os.path.join(model_dir, "config.json")) as f:
             self.config = json.load(f)
 
@@ -2338,9 +2348,15 @@ class DepPredictor:
         if os.path.exists(posfile):
             self.config["dataeset_options"]["pos_file"] = posfile
 
-        self.model = LUWParserModel.by_name(self.config["model_name"]).from_config(self.config["model_config"], **self.config["dataeset_options"])
-        self.model.load_state_dict(torch.load(os.path.join(model_dir, "best.pt"), map_location="cpu", weights_only=True), strict=False)
-        self.model.eval()
+        self.check_compatible(self.model_dirs)
+
+        self.models = list()
+        for d in self.model_dirs:
+            model = LUWParserModel.by_name(self.config["model_name"]).from_config(self.config["model_config"], **self.config["dataeset_options"])
+            model.load_state_dict(torch.load(self.find_best_pt(d), map_location="cpu", weights_only=True), strict=False)
+            model.eval()
+            self.models.append(model)
+        self.model = self.models[0] # 互換性のため (アンサンブルしない場合のモデル)
 
         #self.decoder = Decoder.by_name(self.config["model_config"]["decoder"])()
 
@@ -2353,8 +2369,99 @@ class DepPredictor:
 
         with open(self.dataeset_options["rel_file"]) as f:
             self.rel_dic = json.load(f)
-    
+
         self.inv_rel_dic = {v:k for k, v in self.rel_dic.items()}
+
+    @staticmethod
+    def find_model_dirs(model_dir: Union[str, List[str]]) -> List[str]:
+        """モデル指定をモデルフォルダ (config.json を含むフォルダ) のリストに展開する
+
+        Args:
+            model_dir (Union[str, List[str]]): モデルフォルダへのパス、またはそのリスト
+
+        Returns:
+            List[str]: モデルフォルダのリスト
+        """
+        if isinstance(model_dir, (str, os.PathLike)):
+            model_dir = [model_dir]
+        res = list()
+        for d in model_dir:
+            d = os.fspath(d)
+            if os.path.isfile(os.path.join(d, "config.json")):
+                res.append(d)
+                continue
+            subdirs = sorted(os.path.dirname(c) for c in glob.glob(os.path.join(d, "*", "config.json")))
+            if len(subdirs) == 0:
+                raise FileNotFoundError(f"no dependency model (config.json) is found in {d}")
+            res.extend(subdirs)
+        if len(res) == 0:
+            raise ValueError("no dependency model is specified")
+        return res
+
+    @staticmethod
+    def check_compatible(model_dirs: List[str]) -> None:
+        """アンサンブルするモデルの設定とラベルが一致しているかを確かめる
+
+        Args:
+            model_dirs (List[str]): モデルフォルダのリスト
+
+        Raises:
+            ValueError: 設定 (model_name, model_config) かラベル (labels.json, rels.json, pos.json) が異なる場合
+        """
+        def load(d, name):
+            path = os.path.join(d, name)
+            if not os.path.exists(path):
+                return None
+            with open(path) as f:
+                js = json.load(f)
+            if name == "config.json":
+                return {k: js.get(k) for k in ("model_name", "model_config")}
+            return js
+
+        for name in ("config.json", "labels.json", "rels.json", "pos.json"):
+            base = load(model_dirs[0], name)
+            for d in model_dirs[1:]:
+                if load(d, name) != base:
+                    raise ValueError(f"cannot ensemble dependency models: {name} differs between {model_dirs[0]} and {d}")
+
+    @staticmethod
+    def find_best_pt(model_dir: str) -> str:
+        """学習済みモデルの重みファイルを探す
+
+        best.pt があればそれを、なければ best_at_<epoch>.pt のうち最も後のエポックのものを返す。
+
+        Args:
+            model_dir (str): 学習済みモデルのあるフォルダへのパス
+
+        Returns:
+            str: 重みファイルへのパス
+        """
+        best = os.path.join(model_dir, "best.pt")
+        if os.path.exists(best):
+            return best
+        candidates = glob.glob(os.path.join(model_dir, "best_at_*.pt"))
+        if len(candidates) == 0:
+            raise FileNotFoundError(f"no model weights (best.pt) is found in {model_dir}")
+        return max(candidates, key=lambda p: int(os.path.basename(p).split("_")[2].split(".")[0]))
+
+    def forward(self, subwords, word_ids, chunk_ids, pos_ids, wlsp_ids):
+        """全モデルで推論し、平均アンサンブルした出力を返す
+
+        Returns:
+            Tuple[torch.Tensor]:
+                係り先の確率 (batch, chunk_len, chunk_len)、
+                係り受け関係の logit (batch, rel_class, chunk_len, chunk_len)、
+                語のラベルの logit (batch, words_len, word_class)。
+                係り先は各モデルの softmax の平均、それ以外は logit の平均。
+        """
+        dep_prob, deprel_out, word_out = 0., 0., 0.
+        for model in self.models:
+            d, r, w = model(subwords, word_ids, chunk_ids, pos_ids, wlsp_ids)
+            dep_prob = dep_prob + torch.nn.functional.softmax(d, dim=-1)
+            deprel_out = deprel_out + r
+            word_out = word_out + w
+        n = len(self.models)
+        return dep_prob / n, deprel_out / n, word_out / n
 
     def predict(self, input: List[str], dep_decoder_name: str, encoder_name: str, batch_size: int = 8, device: str="cpu", left2right: bool=False, **kwargs):
         """モデル推論の実行
@@ -2392,9 +2499,9 @@ class DepPredictor:
             device = int(device)
         except:
             pass
-        self.model.to(device)
-
-        self.model.eval()
+        for model in self.models:
+            model.to(device)
+            model.eval()
 
         #print(self.inv_label_dic)
         with torch.no_grad():
@@ -2415,7 +2522,8 @@ class DepPredictor:
                     #dmask = dep_ids.ne(-1)
                     #rmask = dep_rel_ids.ne(1)
 
-                    dep_out, deprel_out, word_out  = self.model(subwords, word_ids, chunk_ids, pos_ids, wlsp_ids)
+                    # 平均アンサンブル (モデルが1つの場合はそのモデルの出力)
+                    dep_prob, deprel_out, word_out = self.forward(subwords, word_ids, chunk_ids, pos_ids, wlsp_ids)
                     #deprel_out = deprel_out.permute((0,2,3,1)) # [batch, chunk_class, chunk_len, chunk_len] -> [batch, chunk_len, chunk_len, chunk_class]
                     #dep_pred = torch.argmax(dep_out, dim=-1)
                     softmax = torch.nn.functional.softmax
@@ -2427,7 +2535,7 @@ class DepPredictor:
                     word_out2[:, :, shead_ids] = -1000.
                     wrd_pred = torch.argmax(word_out2, dim=-1)
 
-                    dep_pred_np = softmax(dep_out, dim=-1).detach().cpu().numpy()
+                    dep_pred_np = dep_prob.detach().cpu().numpy()
                     rel_pred_np = rel_pred.detach().cpu().numpy()
                     wrd_pred_np = wrd_pred.detach().cpu().numpy()
                     nulls = ['_' for _ in data['tokens']]
