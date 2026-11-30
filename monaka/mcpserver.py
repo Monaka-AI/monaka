@@ -356,7 +356,12 @@ mcp = _MCPServer(
         "古典語などを解析する場合は list_dictionaries で時代別辞書を確認し、dic に辞書名を指定してください。"
         "長いテキストは改行と「。！？」で文に分割して解析します。"
     ),
+    # initialize 応答の serverInfo.version に monaka のバージョンを入れる
+    **({"version": __version__} if _MCP_V2 else {}),
 )
+if not _MCP_V2:
+    # mcp 1.x の FastMCP は version 引数がなく、指定しないと mcp SDK のバージョンを返す
+    mcp._mcp_server.version = __version__
 
 DicParam = str
 FormatParam = Literal["text", "json"]
