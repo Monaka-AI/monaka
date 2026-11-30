@@ -108,6 +108,13 @@ monaka.mcpserver module
    :members: split_sentences, to_cabocha, record_usage, available_dictionaries, Settings, Engine, APIKeyMiddleware, http_app, main
    :show-inheritance:
 
+monaka.onnx\_util module
+========================
+
+.. automodule:: monaka.onnx_util
+   :members:
+   :show-inheritance:
+
 monaka.tokenizer module
 =======================
 

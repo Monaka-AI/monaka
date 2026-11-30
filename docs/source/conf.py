@@ -35,6 +35,8 @@ autodoc_mock_imports = [
     "mcp",
     "anyio",
     "uvicorn",
+    "onnx",
+    "onnxruntime",
 ]
 autodoc_member_order = "bysource"
 

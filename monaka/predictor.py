@@ -1883,7 +1883,13 @@ class EnsemblePredictor:
             self.config["dataeset_options"]["pos_file"] = posfile
 
         self.models = list()
-        for model_dir in model_dirs:
+        from monaka.onnx_util import has_onnx, OnnxLUWModel
+        if has_onnx(model_dirs[0]):
+            # ONNX に書き出したモデル (アンサンブルの全モデルを含む。monaka.onnx_util を参照)
+            if len(model_dirs) > 1:
+                raise ValueError("an ONNX model cannot be ensembled with other models. export them together with `monaka export-onnx`")
+            self.models.append(OnnxLUWModel(model_dirs[0]))
+        for model_dir in (model_dirs if not self.models else []):
             model = LUWParserModel.by_name(self.config["model_name"]).from_config(self.config["model_config"], **self.config["dataeset_options"])
             model.load_state_dict(torch.load(self.find_best_pt(model_dir), map_location="cpu", weights_only=True), strict=False)
             model.eval()
@@ -2379,7 +2385,15 @@ class DepPredictor:
         self.check_compatible(self.model_dirs)
 
         self.models = list()
-        for d in self.model_dirs:
+        self.onnx_model = None
+        from monaka.onnx_util import has_onnx, OnnxDepModel
+        if has_onnx(model_dir):
+            # ONNX に書き出したモデル (アンサンブルの全モデルを含み、forward と同じ出力を返す。monaka.onnx_util を参照)
+            if len(self.model_dirs) > 1:
+                raise ValueError("an ONNX model cannot be ensembled with other models. export them together with `monaka export-onnx`")
+            self.onnx_model = OnnxDepModel(model_dir)
+            self.models.append(self.onnx_model)
+        for d in (self.model_dirs if self.onnx_model is None else []):
             model = LUWParserModel.by_name(self.config["model_name"]).from_config(self.config["model_config"], **self.config["dataeset_options"])
             model.load_state_dict(torch.load(self.find_best_pt(d), map_location="cpu", weights_only=True), strict=False)
             model.eval()
@@ -2488,6 +2502,8 @@ class DepPredictor:
                 語のラベルの logit (batch, words_len, word_class)。
                 係り先は各モデルの softmax の平均、それ以外は logit の平均。
         """
+        if self.onnx_model is not None:
+            return self.onnx_model(subwords, word_ids, chunk_ids, pos_ids)
         dep_prob, deprel_out, word_out = 0., 0., 0.
         for model in self.models:
             d, r, w = model(subwords, word_ids, chunk_ids, pos_ids, wlsp_ids)

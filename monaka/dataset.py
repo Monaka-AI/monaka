@@ -12,7 +12,7 @@ import numpy as np
 import torch
 import torch.distributed as dist
 from typing import Union, List, Dict, Optional, Any
-from monaka.tokenizer import Tokenizer
+from monaka.tokenizer import Tokenizer, get_tokenizer
 from monaka.mylogging import logger
 from transformers import  AutoTokenizer
 
@@ -88,7 +88,7 @@ class ChunkDepJsonLDataset(torch.utils.data.Dataset):
         """
         self.sentences = list()
         if lm_tokenizer is not None:
-            self.tokenizer = Tokenizer.by_name(lm_tokenizer)(**lm_tokenizer_config)
+            self.tokenizer = get_tokenizer(lm_tokenizer, **lm_tokenizer_config)
             self.pad_token_id = self.tokenizer.pad_token_id
         else:
             self.tokenizer = None
@@ -444,7 +444,7 @@ class LUWJsonLDataset(torch.utils.data.Dataset):
                 推論時に最大長(max_length)を超える文を「折り曲げて」格納して、複数回の推論で一文を処理するかどうか (Falseにすると先頭からmax_lengthまでを処理). Defaults to False.
         """
         self.sentences = list()
-        self.tokenizer = Tokenizer.by_name(lm_tokenizer)(**lm_tokenizer_config)
+        self.tokenizer = get_tokenizer(lm_tokenizer, **lm_tokenizer_config)
         self.pad_token_id = self.tokenizer.pad_token_id
         self.pos_as_tokens = pos_as_tokens
         self.label_for_all_subwords = label_for_all_subwords

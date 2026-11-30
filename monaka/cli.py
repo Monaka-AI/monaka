@@ -458,6 +458,28 @@ def models(model_dir: Optional[str] = MODEL_DIR_OPTION):
     print(table)
 
 
+@app.command("export-onnx")
+def export_onnx(model: str, output_dir: Path,
+                dep: bool = typer.Option(False, "--dep", help="係り受け解析モデルとして書き出す"),
+                int8: bool = typer.Option(False, "--int8", help="int8 に量子化する"),
+                dic: str = typer.Option("gendai", help="書き出し時の検証に使う UniDic 辞書"),
+                dic_dir: Optional[str] = DIC_DIR_OPTION,
+                model_dir: Optional[str] = MODEL_DIR_OPTION):
+    """モデル (アンサンブルの場合は全モデル) を1つの ONNX ファイルに書き出す (要 onnx, onnxruntime)
+
+    OUTPUT_DIR はモデル名・モデルフォルダとしてそのまま使える。
+    例: monaka export-onnx bccwj_core_bigbird ~/.cache/monaka/bccwj_core_bigbird_onnx_int8 --int8
+    """
+    from monaka.onnx_util import export_luw, export_dep
+    dirs = resolve_model_dirs(model, model_dir=model_dir)
+    out = os.path.expanduser(str(output_dir))
+    if dep:
+        path = export_dep(dirs, out, int8=int8, dic=dic, dic_dir=dic_dir)
+    else:
+        path = export_luw(dirs, out, int8=int8, dic=dic, dic_dir=dic_dir)
+    print(f"exported: {path}")
+
+
 @app.command()
 def parse(model: str, inputs: List[str], device: str="cpu", batch: int=8, output_format: str="jsonl",
           tokenizer: str="mecab", dic: str="gendai", 
