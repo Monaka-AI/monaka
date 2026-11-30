@@ -5,7 +5,7 @@ Documentation (Japanese): https://monaka-ai.github.io/monaka/
 
 ## Installation
 
-Monaka requires Python 3.9 or later.
+Monaka requires Python 3.10 or later.
 
 If you use a GPU, install [PyTorch](https://pytorch.org/get-started/locally/) for your environment (CUDA version) first.
 Otherwise the default `torch` package is installed automatically.

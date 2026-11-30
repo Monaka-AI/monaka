@@ -9,7 +9,7 @@ description = "A Japanese parser (including support for historical Japanese)"
 readme = "README.md"
 license = "BSD-3-Clause"
 license-files = ["LICENSE"]
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 authors = [{ name = "Hiroaki Ozaki (Monaka.AI)" }]
 keywords = ["Japanese", "NLP", "parser", "long unit word", "bunsetsu", "dependency parsing", "historical Japanese"]
 classifiers = [
@@ -22,7 +22,7 @@ classifiers = [
 dependencies = [
     "numpy<2.0.0",
     "protobuf",
-    "torch>=2.6.0",  # CVE-2025-32434 (torch.load の任意コード実行) 対策
+    "torch>=2.10.0",  # CVE-2025-32434, CVE-2026-24747 (torch.load の任意コード実行) 対策
     "transformers>=4.0,<5",  # v5 でトークナイザ API が変更されたため
     "registrable",
     "fugashi",
@@ -39,7 +39,7 @@ dependencies = [
 # 文節係り受け解析 (monaka.dsl の "dependency" コンポーネント、DepPredictor)
 dep = ["ufal.chu_liu_edmonds"]
 # MCP サーバー (monaka_mcp)
-mcp = ["mcp>=1.10", "uvicorn"]
+mcp = ["mcp>=1.30", "uvicorn"]  # CVE-2025-66416 (DNS リバインディング対策が既定で無効) 対策
 # モデル学習 (monaka_train)
 train = ["tensorboard", "tqdm"]
 # ドキュメントのビルド
