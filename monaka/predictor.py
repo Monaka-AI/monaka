@@ -18,6 +18,7 @@ import sys
 import csv
 import glob
 import json
+import shlex
 import torch
 import ipadic
 import fugashi
@@ -1444,7 +1445,9 @@ class MecabSUWTokenizer(SUWTokenizer):
         else:
             dicdir = resolve_dic(dic, dic_path)
             mecabrc = os.path.join(RESC_DIR, "mecabrc")
-            mecab_option = f"-r {mecabrc} -d {dicdir}"
+            # fugashi は引数を shlex (POSIX 規則) で分割するため、パスを引用する。
+            # 引用しないと Windows のパスの "\" や空白を含むパスが壊れる。
+            mecab_option = f"-r {shlex.quote(mecabrc)} -d {shlex.quote(dicdir)}"
             self.mecab = fugashi.GenericTagger(mecab_option)
 
     @staticmethod
@@ -1480,7 +1483,7 @@ class Predictor:
     def __init__(self, model_dir: str) -> None:
         self.model_dir = model_dir
         
-        with open(os.path.join(model_dir, "config.json")) as f:
+        with open(os.path.join(model_dir, "config.json"), encoding="utf-8") as f:
             self.config = json.load(f)
 
         self.config["dataeset_options"]["label_file"] = os.path.join(model_dir, "labels.json")
@@ -1497,7 +1500,7 @@ class Predictor:
 
         self.dataeset_options = self.config['dataeset_options']
 
-        with open(self.dataeset_options["label_file"]) as f:
+        with open(self.dataeset_options["label_file"], encoding="utf-8") as f:
             self.label_dic = json.load(f)
 
         self.inv_label_dic = {v:k for k, v in self.label_dic.items()}
@@ -1792,7 +1795,7 @@ class Predictor:
         dataset = LUWJsonLDataset(inputfile, **self.dataeset_options)
         dataloader = DataLoader(dataset, batch_size=batch_size, collate_fn=LUWJsonLDataset.collate_function)
         if outputfile is not None:
-            output = open(outputfile, "w")
+            output = open(outputfile, "w", encoding="utf-8")
 
         init_device(device)
         try:
@@ -1873,7 +1876,7 @@ class EnsemblePredictor:
     def __init__(self, model_dirs: List[str], device: str="cpu") -> None:
         self.model_dirs = model_dirs
         
-        with open(os.path.join(model_dirs[0], "config.json")) as f:
+        with open(os.path.join(model_dirs[0], "config.json"), encoding="utf-8") as f:
             self.config = json.load(f)
 
         self.config["dataeset_options"]["label_file"] = os.path.join(model_dirs[0], "labels.json")
@@ -1894,7 +1897,7 @@ class EnsemblePredictor:
         self.dataeset_options = self.config['dataeset_options']
         self.dataeset_options["fold_sentence"] = True
 
-        with open(self.dataeset_options["label_file"]) as f:
+        with open(self.dataeset_options["label_file"], encoding="utf-8") as f:
             self.label_dic = json.load(f)
 
         self.inv_label_dic = {v:k for k, v in self.label_dic.items()}
@@ -2197,7 +2200,7 @@ class LemmaPredictor:
     def __init__(self, model_dir: str, device='cpu') -> None:
         self.model_dir = model_dir
         self.device = device
-        with open(os.path.join(model_dir, "config.json")) as f:
+        with open(os.path.join(model_dir, "config.json"), encoding="utf-8") as f:
             self.config = json.load(f)
         self.model = AutoModelForSeq2SeqLM.from_pretrained(os.path.join(model_dir, "last-checkpoint")).to(device)
         self.tokenizer = AutoTokenizer.from_pretrained(self.config['model_name'])
@@ -2365,7 +2368,7 @@ class DepPredictor:
         self.model_dir = self.model_dirs[0]
         model_dir = self.model_dir
 
-        with open(os.path.join(model_dir, "config.json")) as f:
+        with open(os.path.join(model_dir, "config.json"), encoding="utf-8") as f:
             self.config = json.load(f)
 
         self.config["dataeset_options"]["label_file"] = os.path.join(model_dir, "labels.json")
@@ -2390,12 +2393,12 @@ class DepPredictor:
 
         self.dataeset_options = self.config['dataeset_options']
 
-        with open(self.dataeset_options["label_file"]) as f:
+        with open(self.dataeset_options["label_file"], encoding="utf-8") as f:
             self.label_dic = json.load(f)
 
         self.inv_label_dic = {v:k for k, v in self.label_dic.items()}
 
-        with open(self.dataeset_options["rel_file"]) as f:
+        with open(self.dataeset_options["rel_file"], encoding="utf-8") as f:
             self.rel_dic = json.load(f)
 
         self.inv_rel_dic = {v:k for k, v in self.rel_dic.items()}
@@ -2446,7 +2449,7 @@ class DepPredictor:
             path = os.path.join(d, name)
             if not os.path.exists(path):
                 return None
-            with open(path) as f:
+            with open(path, encoding="utf-8") as f:
                 js = json.load(f)
             if name == "config.json":
                 return {k: js.get(k) for k in ("model_name", "model_config")}

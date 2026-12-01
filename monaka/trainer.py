@@ -151,23 +151,23 @@ class DependencyTrainer(Trainer):
             self.train_data = ChunkDepJsonLDataset(train_files, **options)
     
             label_dic = self.train_data.label_dic
-            with open(os.path.join(output_dir, "labels.json"), "w") as f:
+            with open(os.path.join(output_dir, "labels.json"), "w", encoding="utf-8") as f:
                 json.dump(label_dic, f, indent=True, ensure_ascii=False)
     
             rel_dic = self.train_data.rel_dic
-            with open(os.path.join(output_dir, "rels.json"), "w") as f:
+            with open(os.path.join(output_dir, "rels.json"), "w", encoding="utf-8") as f:
                 json.dump(rel_dic, f, indent=True, ensure_ascii=False)
     
             pos_dic = getattr(self.train_data, "pos_dic", None)
             if pos_dic is not None:
-                with open(os.path.join(output_dir, "pos.json"), "w") as f:
+                with open(os.path.join(output_dir, "pos.json"), "w", encoding="utf-8") as f:
                     json.dump(pos_dic, f, indent=True, ensure_ascii=False)
     
             wlsp_dic = getattr(self.train_data, "wlsp_dic", None)
             self.wlsp = False
             if wlsp_dic is not None:
                 self.wlsp = True
-                with open(os.path.join(output_dir, "wlsp_dic.json"), "w") as f:
+                with open(os.path.join(output_dir, "wlsp_dic.json"), "w", encoding="utf-8") as f:
                     json.dump(wlsp_dic, f, indent=True, ensure_ascii=False)
     
             logger.info("loading dev files")
@@ -595,12 +595,12 @@ class SegmentationTrainer(Trainer):
         self.train_data = LUWJsonLDataset(train_files, **options)
 
         label_dic = self.train_data.label_dic
-        with open(os.path.join(output_dir, "labels.json"), "w") as f:
+        with open(os.path.join(output_dir, "labels.json"), "w", encoding="utf-8") as f:
             json.dump(label_dic, f, indent=True, ensure_ascii=False)
 
         pos_dic = getattr(self.train_data, "pos_dic", None)
         if pos_dic is not None:
-            with open(os.path.join(output_dir, "pos.json"), "w") as f:
+            with open(os.path.join(output_dir, "pos.json"), "w", encoding="utf-8") as f:
                 json.dump(pos_dic, f, indent=True, ensure_ascii=False)
 
         logger.info("loading dev files")
@@ -960,7 +960,7 @@ class LemmaDeocderTrainer(Trainer):
         if self.test_dataset:
             metrics = self.trainer.evaluate(self.test_dataset)
             logger.info(metrics)
-            with open(os.path.join(self.output_dir, "predict.json"), 'w') as f:
+            with open(os.path.join(self.output_dir, "predict.json"), 'w', encoding="utf-8") as f:
                 json.dump(metrics, f, indent=True, ensure_ascii=False)
 
     @torch.no_grad()

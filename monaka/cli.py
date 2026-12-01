@@ -481,7 +481,7 @@ def parse(model: str, inputs: List[str], device: str="cpu", batch: int=8, output
     (モデルの指定方法は MODEL と同じ。extras の dep が必要)。
     """
     if len(inputs) == 1 and os.path.exists(inputs[0]):
-        with open(inputs[0]) as f:
+        with open(inputs[0], encoding="utf-8") as f:
             inputs_ = [line.strip() for line in f]
     else:
         inputs_ = inputs
@@ -594,7 +594,7 @@ def predict(model: str, input_file: Path, device: str="cpu", batch: int=8, outpu
     https://github.com/Monaka-AI/datastore からモデル置き場 (--model-dir) に自動でダウンロードする。
     --dic には辞書名 (辞書置き場 --dic-dir 内のフォルダ名) か、辞書フォルダへのパスを指定する。
     """
-    with open(input_file) as f:
+    with open(input_file, encoding="utf-8") as f:
         inputs = [json.loads(line)["sentence"] for line in f]
     predictor = EnsemblePredictor(resolve_model_dirs(model, model_dir=model_dir_root), device=device)
     for r in predictor.predict(inputs, suw_tokenizer=tokenizer, suw_tokenizer_option={"dic": dic, "dic_path": dic_dir}, batch_size=batch, encoder_name=output_format, node_format=node_format, unk_format=unk_format, eos_format=eos_format, bos_format=bos_format):
@@ -612,7 +612,7 @@ def predict_lemma(model_dir: Path, input: str, mode: str='json', suffix:str='', 
     predictor = LemmaPredictor(model_dir=model_dir, device=device)
     if os.path.exists(input) and mode != 'jsonl':
         res = dict()
-        with open(input) as f:
+        with open(input, encoding="utf-8") as f:
             js = json.load(f)
         for k, v in js.items():
             u = dict()
@@ -624,7 +624,7 @@ def predict_lemma(model_dir: Path, input: str, mode: str='json', suffix:str='', 
             res[k] = v
         print(json.dumps(res, indent=True, ensure_ascii=False)) 
     elif os.path.exists(input) and mode=='jsonl':
-        with open(input) as f:
+        with open(input, encoding="utf-8") as f:
             for line in f:
                 js = json.loads(line)
                 lkeys = [k for k in js.keys() if k.startswith('LUW')]
@@ -676,10 +676,10 @@ def _eval_lemma(test_js, pred_js, target=None):
 
 @app.command()
 def evaluate_lemma(testfile: str, predfile: str, output_format: OutputFormat=OutputFormat.json):
-    with open(testfile) as f:
+    with open(testfile, encoding="utf-8") as f:
         test_js = json.load(f)
 
-    with open(predfile) as f:
+    with open(predfile, encoding="utf-8") as f:
         pred_js = json.load(f)
 
     res = _eval_lemma(test_js, pred_js)
@@ -706,7 +706,7 @@ def predict_dep(model_dir: str = typer.Argument(..., metavar="MODEL", help="係�
                 model_dir_root: Optional[str] = MODEL_DIR_OPTION):
     """文節係り受け解析を行う (入力は1行1文の JSON)"""
     predictor = DepPredictor(model_dir=resolve_model_dirs(model_dir, model_dir=model_dir_root))
-    with open(input) as f:
+    with open(input, encoding="utf-8") as f:
         input_ = [line for line in f]
     for i, res in enumerate(predictor.predict(input_, decoder_name, encoder_name, batch_size, device)):
         if 'cabocha' in encoder_name:
@@ -728,7 +728,7 @@ def score(gold_file: Path, pred_file: Path, targets: List[str]=("suw_span", "luw
         return [tuple(d[:L]) for d in data]
 
     reporters = {t:SpanBasedMetricReporter(t) for t in targets}
-    with open(gold_file) as gf, open(pred_file) as pf:
+    with open(gold_file, encoding="utf-8") as gf, open(pred_file, encoding="utf-8") as pf:
         for gline, pline in zip(gf, pf):
             gjs = json.loads(gline)
             pjs = json.loads(pline)
@@ -753,7 +753,7 @@ def score(gold_file: Path, pred_file: Path, targets: List[str]=("suw_span", "luw
 def convert(dencoder: str, encoder: str, file_path: Path):
     enc = Encoder.by_name(encoder)()
     dec = Decoder.by_name(dencoder)()
-    with open(file_path) as f:
+    with open(file_path, encoding="utf-8") as f:
         for line in f:
             js = json.loads(line)
             data = dec.decode(**js)
@@ -763,7 +763,7 @@ def convert(dencoder: str, encoder: str, file_path: Path):
 
 def jsonl_reader(inputfile: Path, batch: int):
     buf = list()
-    with open(inputfile) as f:
+    with open(inputfile, encoding="utf-8") as f:
         for line in f:
             js = json.loads(line)
             buf.append(js)
@@ -774,7 +774,7 @@ def jsonl_reader(inputfile: Path, batch: int):
 
 
 def field_loader(fname: Path, fields: List[str]):
-    with open(fname) as f:
+    with open(fname, encoding="utf-8") as f:
         reader = csv.reader(f, delimiter="\t")
         for row in reader:
             yield dict(zip(fields, row))
@@ -828,7 +828,7 @@ def predict_bccwj(inputfile: Path, outfile: str, model_dirs: List[str], device: 
         reader = bccwj_reader(inputfile, buffer, BCPEXPORT_LIST)
 
     
-    with open(outfile, 'w') as f:
+    with open(outfile, 'w', encoding="utf-8") as f:
         for b in reader:
 
             _batch = batch

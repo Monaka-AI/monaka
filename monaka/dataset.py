@@ -101,20 +101,20 @@ class ChunkDepJsonLDataset(torch.utils.data.Dataset):
         self.store_all = store_all
         self.wlsp_file = wlsp_file
 
-        with open(label_file) as f:
+        with open(label_file, encoding="utf-8") as f:
             self.label_dic = json.load(f)
 
-        with open(rel_file) as f:
+        with open(rel_file, encoding="utf-8") as f:
             self.rel_dic = json.load(f)
 
         if pos_file is not None :
-            with open(pos_file) as f:
+            with open(pos_file, encoding="utf-8") as f:
                 self.pos_dic = json.load(f)
         else:
             self.pos_dic = None
 
         if wlsp_file is not None:
-            with open(wlsp_file) as f:
+            with open(wlsp_file, encoding="utf-8") as f:
                 self.wlsp_dic = json.load(f)
         else:
             self.wlsp_dic = None
@@ -159,7 +159,7 @@ class ChunkDepJsonLDataset(torch.utils.data.Dataset):
         Args:
             jsonlfile (str): ファイルへのパス
         """
-        with open(jsonlfile) as f:
+        with open(jsonlfile, encoding="utf-8") as f:
             for line in f:
                 js = json.loads(line)
                 self.load_dict(js)
@@ -455,11 +455,11 @@ class LUWJsonLDataset(torch.utils.data.Dataset):
         self.fold_sentence = fold_sentence
         self.logger.warning(f"fold sentence {fold_sentence}")
 
-        with open(label_file) as f:
+        with open(label_file, encoding="utf-8") as f:
             self.label_dic = json.load(f)
 
         if pos_file is not None and not pos_as_tokens:
-            with open(pos_file) as f:
+            with open(pos_file, encoding="utf-8") as f:
                 self.pos_dic = json.load(f)
         else:
             self.pos_dic = None
@@ -505,7 +505,7 @@ class LUWJsonLDataset(torch.utils.data.Dataset):
         Args:
             jsonlfile (str): ファイルへのパス
         """
-        with open(jsonlfile) as f:
+        with open(jsonlfile, encoding="utf-8") as f:
             for line in f:
                 js = json.loads(line)
                 self.load_dict(js)
@@ -854,7 +854,7 @@ class LemmaJsonDataset(torch.utils.data.Dataset):
             fname (str): 対象ファイル
             fields (Optional[List[str]]): 利用するfieldのリスト
         """
-        with open(fname) as f:
+        with open(fname, encoding="utf-8") as f:
             data: Dict = json.load(f)
 
         self.load_dict(data, fields)

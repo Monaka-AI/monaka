@@ -13,7 +13,7 @@ from conllu import parse_incr
 app = typer.Typer()
 
 def load_conllu(fname: str):
-    with open(fname) as f:
+    with open(fname, encoding="utf-8") as f:
         head = [
         "corpusName(S)",
         "file(S)",
@@ -132,7 +132,7 @@ def load_hachidai_suw(fname: str) -> Iterable:
       ,"origChar(S)"
     ]
     out = dict()
-    with open(fname) as f:
+    with open(fname, encoding="utf-8") as f:
         reader = csv.reader(f, delimiter="\t")
         for row in reader:
             yield dict(zip(head, row))
@@ -169,7 +169,7 @@ def load_hachidai_luw(fname: str) -> Dict:
       ,"l_origChar(L)"
     ]
     out = dict()
-    with open(fname) as f:
+    with open(fname, encoding="utf-8") as f:
         reader = csv.reader(f, delimiter="\t")
         for row in reader:
             d = dict(zip(head, row))
@@ -295,7 +295,7 @@ def load_chj(fname: str, luw: bool):
         "rn"
         ]
     # generatorにすることでメモリを節約
-    with open(fname) as f:
+    with open(fname, encoding="utf-8") as f:
         reader = csv.reader(f, delimiter="\t")
         for row in reader:
             yield dict(zip(head, row))
@@ -473,7 +473,7 @@ def conllu2jsonl(fname: str, luw: bool=True):
 @app.command()
 def chjstats(jsonlname: str, key: str="サブコーパス名"):
     res = dict()
-    with open(jsonlname) as f:
+    with open(jsonlname, encoding="utf-8") as f:
         for line in f:
             js = json.loads(line)
             for token in js["tokens"]:
@@ -491,7 +491,7 @@ def chjlpos(data: dict):
 
 @app.command()
 def chjjsonl2luwjson(jsonlfile: str, luw: bool=True, chunk: bool=True, tokenKey: str="originalText(S)"):
-    with open(jsonlfile) as f:
+    with open(jsonlfile, encoding="utf-8") as f:
         for line in f:
             js = json.loads(line)
             lemma_id = 0
@@ -522,7 +522,7 @@ def chjjsonl2luwjson(jsonlfile: str, luw: bool=True, chunk: bool=True, tokenKey:
 
 @app.command()
 def chjjsonl2comainu(jsonlfile: str, luw: bool=True, chunk: bool=True):
-    with open(jsonlfile) as f:
+    with open(jsonlfile, encoding="utf-8") as f:
         for line in f:
             js = json.loads(line)
             res = {
@@ -543,11 +543,11 @@ def chjjsonl2comainu(jsonlfile: str, luw: bool=True, chunk: bool=True):
 
 @app.command()
 def jsonl2chjjsonl(predfile: str, originalfile: str):
-    with open(predfile) as f:
+    with open(predfile, encoding="utf-8") as f:
         preds = [json.loads(line) for line in f]
     pred_dic = {d["sentence"]: d for d in preds}
 
-    with open(originalfile) as f:
+    with open(originalfile, encoding="utf-8") as f:
         for line in f:
             js = json.loads(line)
             if js['sentence'] in pred_dic:
@@ -575,7 +575,7 @@ def jsonl2chjjsonl(predfile: str, originalfile: str):
 def merge_jsonl(basefile: str, updatefile: str, suffix: str=''):
     keys = None
 
-    with open(basefile) as fb, open(updatefile) as fu:
+    with open(basefile, encoding="utf-8") as fb, open(updatefile, encoding="utf-8") as fu:
         for lb, lu in zip(fb, fu):
             jsb = json.loads(lb)
             jsu = json.loads(lu)
@@ -597,7 +597,7 @@ class SampleStrategy(str, enum.Enum):
 @app.command()
 def sample(jsonlfile: str, num: int=100, strategy: SampleStrategy=SampleStrategy.random, token_th: int= 5, similarity: Optional[float]=None):
     res = list()
-    with open(jsonlfile) as f:
+    with open(jsonlfile, encoding="utf-8") as f:
         for line in f:
             js = json.loads(line)
             if len(js["tokens"]) < token_th:
@@ -639,7 +639,7 @@ def sample(jsonlfile: str, num: int=100, strategy: SampleStrategy=SampleStrategy
 def jsonl2chj(jsonlfile: str, sep: str="\t"):
     head = None
     writer = csv.writer(sys.stdout, delimiter=sep)
-    with open(jsonlfile) as f:
+    with open(jsonlfile, encoding="utf-8") as f:
         for line in f:
             js = json.loads(line)
             meta = {k:v for k, v in js.items() if k not in ("sentence", 'tokens')}
@@ -691,7 +691,7 @@ def jsonl2comainu(jsonfile: str, bunsetsu: str='bunsetsu1(L)_formOrth_all_period
         'originalText(S)', 'order(S)'
     ]
     #品詞	活用型	活用形	語彙素読み	語彙素	書辞形
-    with open(jsonfile) as f:
+    with open(jsonfile, encoding="utf-8") as f:
         for line in f:
             js = json.loads(line)
             js = comainu_js(js, bunsetsu, luw, luw_pos)
@@ -745,7 +745,7 @@ def summarize(jsonfiles: List[str]):
             d["f1"] = 2.0 * d["correct"] / (d["system"] + d["gold"])
 
     for jsonfile in jsonfiles:
-        with open(jsonfile) as f:
+        with open(jsonfile, encoding="utf-8") as f:
             js = json.load(f)
             for k, d in js.items():
                 if k not in res:
@@ -758,7 +758,7 @@ def summarize(jsonfiles: List[str]):
 
 @app.command()
 def luw4lemma(jsonlfile: str):
-    with open(jsonlfile) as f:
+    with open(jsonlfile, encoding="utf-8") as f:
         for line in f:
             js = json.loads(line)
 
@@ -804,14 +804,14 @@ def luw4lemma(jsonlfile: str):
             print(json.dumps(res, ensure_ascii=False))
 
 def load_jsonl(fname: str):
-    with open(fname) as f:
+    with open(fname, encoding="utf-8") as f:
         for line in f:
             yield json.loads(line)
 
 
 @app.command()
 def filterNER(basejsonl: str, predjsonl: str, outjsonl: str, nerjsonl: str):
-    with open(outjsonl, "w") as out:
+    with open(outjsonl, "w", encoding="utf-8") as out:
         ners = list()
         for b, p in zip(load_jsonl(basejsonl), load_jsonl(predjsonl)):
             flg = False
@@ -827,7 +827,7 @@ def filterNER(basejsonl: str, predjsonl: str, outjsonl: str, nerjsonl: str):
 
         if len(ners) > 0:
             fields = None
-            with open(nerjsonl, "w") as ner:
+            with open(nerjsonl, "w", encoding="utf-8") as ner:
                 wrt = csv.writer(ner, delimiter="\t")
                 for n in ners:
                     if fields is None:
@@ -841,7 +841,7 @@ def filterNER(basejsonl: str, predjsonl: str, outjsonl: str, nerjsonl: str):
 def lemma_stats(jsonfiles: List[str]):
     res = {"all": {'c':0, 'a': 0}}
     for fname in jsonfiles:
-        with open(fname) as f:
+        with open(fname, encoding="utf-8") as f:
             js:dict = json.load(f)
         for v in js.values():
             pos = v['pos']
@@ -872,7 +872,7 @@ def add_inv_dep(buf):
         buf['inv_dep'][dep].append(ids)
 
 def load_cabocha(fname: str):
-    with open(fname) as f:
+    with open(fname, encoding="utf-8") as f:
         buf = {"sentence": "", "dep": [], "tokens": [], "chunk": [], "ids": [], "tpos": [], "words": [], "lines": []}
         c = -1
         for line in f:
@@ -942,7 +942,7 @@ def cabocha_eval(result: str, gold: str, distance: Optional[str]=None, skip:bool
     if distance:
         for k, v in dist.items():
             v["acc"] = v["c"] / v["a"]
-        with open(distance, 'w') as f:
+        with open(distance, 'w', encoding="utf-8") as f:
             json.dump(dist, f, ensure_ascii=False, indent=True)
 
 

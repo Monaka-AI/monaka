@@ -160,7 +160,7 @@ class WordTokenizer(Tokenizer):
     """
 
     def __init__(self, pad_token, unk_token, token_dict, add_special_tokens=False):
-        with open(token_dict) as f:
+        with open(token_dict, encoding="utf-8") as f:
             self.token_dict = json.load(f)
 
         self.unk_token = unk_token
