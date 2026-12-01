@@ -107,6 +107,8 @@ class AutoLMEmebedding(LMEmbedding):
             
         super().__init__(n_out=self.config.hidden_size, n_vocab=self.config.vocab_size)
         self.lm = AutoModel.from_pretrained(model, config=self.config)
+        # transformers 5 系はチェックポイントの dtype のまま読み込むので、4 系と同じ float32 にそろえる
+        self.lm.float()
         self.lm.requires_grad_(requires_grad)
         self.n_layers = self.config.num_hidden_layers
         self.pad_index = self.config.pad_token_id
@@ -200,6 +202,8 @@ class T5EncoderEmbedding(AutoLMEmebedding):
         self.config = AutoConfig.from_pretrained(model, output_hidden_states=True,
                                                 output_attentions=use_attentions)
         self.lm = T5EncoderModel.from_pretrained(model, config=self.config)
+        # transformers 5 系はチェックポイントの dtype のまま読み込むので、4 系と同じ float32 にそろえる
+        self.lm.float()
         self.lm.requires_grad_(requires_grad)
         self.n_layers = self.config.num_hidden_layers
         self.pad_index = self.config.pad_token_id

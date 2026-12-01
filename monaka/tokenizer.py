@@ -9,6 +9,40 @@ from registrable import Registrable
 from transformers import BertTokenizerFast, AutoTokenizer
 
 
+def load_auto_tokenizer(name: str, **kwargs):
+    """AutoTokenizer でトークナイザを読み込み、配布元の tokenizer.json の前処理を復元する
+
+    transformers 5 系では、トークナイザの正規化 (normalizer) や事前分割 (pre_tokenizer) を
+    tokenizer.json からではなくクラス定義から組み立て直すようになった。
+    例えば nlp-waseda/bigbird-base-japanese (AlbertTokenizer) では WhitespaceSplit が加わり、
+    全角空白だけの短単位がサブワードを 1 つも持たなくなる。
+    学習時 (transformers 4 系) と同じトークン化にするため、tokenizer.json があればその前処理に戻す。
+    4 系では tokenizer.json がそのまま使われるので、この処理は結果を変えない。
+
+    Args:
+        name (str): トークナイザや言語モデルの名前、またはフォルダへのパス
+        **kwargs: AutoTokenizer.from_pretrained に渡す引数
+
+    Returns:
+        Any: 読み込んだトークナイザ
+    """
+    lm_tokenizer = AutoTokenizer.from_pretrained(name, **kwargs)
+    backend = getattr(lm_tokenizer, "_tokenizer", None)
+    if backend is None:  # tokenizers を使わない (Python 実装の) トークナイザ
+        return lm_tokenizer
+    from transformers.utils import cached_file
+    path = cached_file(name, "tokenizer.json", _raise_exceptions_for_missing_entries=False,
+                       _raise_exceptions_for_connection_errors=False)
+    if path is None:
+        return lm_tokenizer
+    from tokenizers import Tokenizer as HFTokenizer
+    original = HFTokenizer.from_file(path)
+    backend.normalizer = original.normalizer
+    backend.pre_tokenizer = original.pre_tokenizer
+    backend.decoder = original.decoder
+    return lm_tokenizer
+
+
 class Tokenizer(Registrable):
     """Monakaで扱うトークナイザの基底クラス
 
@@ -55,7 +89,7 @@ class AutoLMTokenizer(Tokenizer):
     """
     
     def __init__(self, name: str, add_special_tokens=False, **kwargs) -> None:
-        lm_tokenizer = AutoTokenizer.from_pretrained(name)
+        lm_tokenizer = load_auto_tokenizer(name)
         lm_tokenizer.clean_up_tokenization_spaces = False
         super().__init__(lm_tokenizer, add_special_tokens)
 

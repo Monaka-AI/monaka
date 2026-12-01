@@ -5,6 +5,7 @@ import os
 import json
 import logging
 import datetime
+import dataclasses
 
 import torch
 import tqdm
@@ -893,11 +894,17 @@ class LemmaDeocderTrainer(Trainer):
         logger = get_logger(f"monaka.trainer.lemma.{output_dir.replace('/', '.')}")
         init_logger(logger, handlers=[logging.StreamHandler(), logging.FileHandler(f"{output_dir}/train.lemma.log", 'w')], verbose=verbose)
         self.output_dir = output_dir
+        logging_options = {}
+        if "logging_dir" in {f.name for f in dataclasses.fields(Seq2SeqTrainingArguments)}:
+            logging_options["logging_dir"] = output_dir
+        else:
+            # transformers 5 系では logging_dir が削除され、TensorBoard の出力先は環境変数で指定する
+            os.environ.setdefault("TENSORBOARD_LOGGING_DIR", output_dir)
         self.training_config = Seq2SeqTrainingArguments(
             output_dir = output_dir,
             num_train_epochs = epochs, 
             max_steps = steps,
-            evaluation_strategy="steps",
+            eval_strategy="steps",  # transformers 4.41 で evaluation_strategy から改名 (4.46 で旧名は削除)
             per_device_train_batch_size = batch_size,
             per_device_eval_batch_size = batch_size,
             eval_accumulation_steps = 100,
@@ -905,10 +912,11 @@ class LemmaDeocderTrainer(Trainer):
             weight_decay = decay,
             save_steps = evaluate_step,
             eval_steps=evaluate_step,
-            logging_dir=output_dir,
             seed=seed,
             predict_with_generate=True,
-            do_eval = True
+            do_eval = True,
+            report_to="tensorboard",  # transformers 5 系で既定が "all" から "none" に変わったため明示する
+            **logging_options
         )
         logger.info(train_files)
         logger.info(dev_files)

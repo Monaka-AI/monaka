@@ -12,7 +12,7 @@ import numpy as np
 import torch
 import torch.distributed as dist
 from typing import Union, List, Dict, Optional, Any
-from monaka.tokenizer import Tokenizer
+from monaka.tokenizer import Tokenizer, load_auto_tokenizer
 from monaka.mylogging import logger
 from transformers import  AutoTokenizer
 
@@ -800,7 +800,7 @@ class LemmaJsonDataset(torch.utils.data.Dataset):
         """
         self.lemma = list()
         self.max_length = max_length
-        self.tokenizer = AutoTokenizer.from_pretrained(transformer_name)
+        self.tokenizer = load_auto_tokenizer(transformer_name)
         if isinstance(jsonfiles, str):
             self.load_data(jsonfiles, fields)
         else:
@@ -873,7 +873,7 @@ class LemmaJsonDataset(torch.utils.data.Dataset):
             }
             d["subwords"] = self.tokenizer(d["input"], max_length=self.max_length, padding='max_length', truncation=True, return_tensors="pt")
             d["input_ids"] =torch.LongTensor(d["subwords"]["input_ids"][0])
-            d["attention_mask"] = torch.tensor(d["subwords"]["attention_mask"])
+            d["attention_mask"] = d["subwords"]["attention_mask"][0]  # input_ids と同じく [max_length] にする
             d["target_subwords"] = self.tokenizer(d["target"], max_length=self.max_length, padding='max_length') if d['target'] is not None else None
             if d['target'] is not None:
                 d["labels"] = d["target_subwords"]["input_ids"]

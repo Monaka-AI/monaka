@@ -2374,6 +2374,7 @@ class EnsemblePredictor:
 
 
 from transformers import AutoModelForSeq2SeqLM, AutoTokenizer, AutoConfig, Seq2SeqTrainer, Seq2SeqTrainingArguments
+from monaka.tokenizer import load_auto_tokenizer
 from torch.utils.data import DataLoader
 
 class LemmaPredictor:
@@ -2391,7 +2392,7 @@ class LemmaPredictor:
         with open(os.path.join(model_dir, "config.json"), encoding="utf-8") as f:
             self.config = json.load(f)
         self.model = AutoModelForSeq2SeqLM.from_pretrained(os.path.join(model_dir, "last-checkpoint")).to(device)
-        self.tokenizer = AutoTokenizer.from_pretrained(self.config['model_name'])
+        self.tokenizer = load_auto_tokenizer(self.config['model_name'])
         self.special_tokens = list(self.tokenizer.all_special_tokens)
         self.special_tokens.extend([" ", "▁", "_"])
         self.trainer = Seq2SeqTrainer(self.model, Seq2SeqTrainingArguments(".", per_device_eval_batch_size=8, predict_with_generate=True))
