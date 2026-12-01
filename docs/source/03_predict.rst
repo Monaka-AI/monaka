@@ -327,21 +327,24 @@ JSON-L ファイルの解析 (predict)
        (`UD-Japanese-GSDPUD-CaboCha <https://github.com/udjapanese/UD-Japanese-GSDPUD-Cabocha>`_ の形式)。
 
 CoNLL-U 形式(``conllu``)への変換には cabocha2ud を使います。cabocha2ud は PyPI で公開されていないため、
-clone して依存パッケージをインストールしておきます。clone したフォルダの ``conf/`` にある変換規則を使うので、
-Monaka は clone したフォルダで cabocha2ud を実行します。
+初めて ``conllu`` を出力するときに、動作を確認したコミットの cabocha2ud を GitHub のリポジトリから pip で自動的に
+インストールします(git が必要です)。あらかじめ ``monaka download cabocha2ud`` でインストールしておくこともできます。
 
 .. code-block:: sh
 
-    git clone https://github.com/udjapanese/cabocha2ud ~/.cache/monaka/cabocha2ud
-    pip install ~/.cache/monaka/cabocha2ud     # cabocha2ud の依存パッケージ
+    monaka download cabocha2ud     # 省略可(初回の conllu 出力時に自動で行う)
 
     monaka parse bccwj_core_bigbird 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format conllu
     monaka parse bccwj_core_bigbird 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format conllu --ud-unit luw
 
-clone する場所は ``~/.cache/monaka/cabocha2ud`` 以外でもよく、その場合は ``--cabocha2ud-dir`` か
-環境変数 ``MONAKA_CABOCHA2UD_DIR`` で指定します。変換の設定は ``--cabocha2ud-conf`` で選びます
-(cabocha2ud の ``conf/<名前>_<単位>_args.yaml`` の名前。デフォルトは ``default``。 ``bccwj`` 、 ``gsd`` なども指定できます。
-設定ファイルへのパスも指定できます)。
+cabocha2ud は変換規則(``conf/``)をカレントディレクトリから読み、 ``conf/`` は pip でインストールされるパッケージに
+含まれません。また、現在の cabocha2ud はサブパッケージが pip でインストールされるパッケージに含まれていません。
+そのため Monaka は、pip で依存パッケージを入れたうえで、同じコミットのソース(``cabocha2ud/`` と ``conf/``)を
+cabocha2ud 置き場(``~/.cache/monaka/cabocha2ud``)に取得し、そこで cabocha2ud を実行します。
+置き場は ``--cabocha2ud-dir`` か環境変数 ``MONAKA_CABOCHA2UD_DIR`` で変えられ、clone した cabocha2ud のフォルダも指定できます。
+
+変換規則は BCCWJ 用(cabocha2ud の ``conf/bccwj_<単位>_args.yaml``)を使います。 ``--cabocha2ud-conf`` で
+ほかの規則(``default`` 、 ``gsd`` など、 ``conf/<名前>_<単位>_args.yaml`` の名前)や設定ファイルへのパスも指定できます。
 
 UD の品詞(UPOS)と係り受け関係のラベル(``nsubj`` 、 ``obj`` 、 ``case`` など)は、cabocha2ud が規則で付けます。
 そのため、係り先のみを推定するモデルでも、ラベルの付いた UD が得られます。長単位(``--ud-unit luw``)では、

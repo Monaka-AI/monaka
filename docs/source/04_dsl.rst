@@ -280,7 +280,7 @@ cabocha2ud を使わない簡易な変換(短単位のみ)は ``ud`` です。
     doc.format("mecab", node_format="%m\t%l\t%b\n", eos_format="EOS\n")
     doc.format("conllu")             # 係り受け解析後のみ。短単位の UD
     doc.format("conllu", unit="luw") # 長単位の UD
-    doc.format("conllu", cabocha2ud_dir="/path/to/cabocha2ud", cabocha2ud_conf="bccwj")
+    doc.format("conllu", cabocha2ud_conf="gsd")  # BCCWJ 以外の変換規則 (既定は "bccwj")
 
     docs = list(nlp.pipe(sentences))
     for out in monaka.to_conllu(docs, unit="luw"):   # まとめて変換 (変換できなかった文は None)

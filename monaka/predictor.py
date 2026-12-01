@@ -36,6 +36,8 @@ from monaka.model import LUWParserModel, init_device, is_master
 from monaka.dataset import LUWJsonLDataset, LemmaJsonDataset, ChunkDepJsonLDataset
 from monaka.metric import MetricReporter, SpanBasedMetricReporter
 from monaka.mylogging import logger
+from monaka.ud_util import (CABOCHA2UD_DIR_ENV, CABOCHA2UD_URL, CABOCHA2UD_DEFAULT_CONF, UD_UNITS,
+                            get_cabocha2ud_dir, ensure_cabocha2ud)
 
 BASE_DIR = os.path.abspath(os.path.dirname(__file__)) # monaka dir
 RESC_DIR = os.path.join(BASE_DIR, "resource") # monaka/resource dir (同梱の mecabrc と、従来の辞書・モデル置き場)
@@ -536,20 +538,6 @@ class CabochaDepEncoder(DepEncoder):
         return '\n'.join(out)
 
 
-CABOCHA2UD_DIR_ENV = "MONAKA_CABOCHA2UD_DIR" # cabocha2ud を clone したフォルダを指定する環境変数
-CABOCHA2UD_URL = "https://github.com/udjapanese/cabocha2ud"
-UD_UNITS = ("suw", "luw") # UD (CoNLL-U) 形式に変換するときの語の単位 (短単位・長単位)
-
-
-def get_cabocha2ud_dir(cabocha2ud_dir: Optional[str] = None) -> str:
-    """cabocha2ud を clone したフォルダを返す
-
-    優先順位: 引数 cabocha2ud_dir > 環境変数 MONAKA_CABOCHA2UD_DIR > ~/.cache/monaka/cabocha2ud
-    """
-    path = cabocha2ud_dir or os.environ.get(CABOCHA2UD_DIR_ENV) or os.path.join(default_data_dir(), "cabocha2ud")
-    return os.path.abspath(os.path.expanduser(path))
-
-
 def _csv_join(cols: List[str]) -> str:
     # cabocha2ud は素性を CSV として読むので、コンマを含む素性はクォートする
     buf = io.StringIO()
@@ -649,31 +637,29 @@ class Cabocha2UDDepEncoder(DepEncoder):
     """`cabocha2ud <https://github.com/udjapanese/cabocha2ud>`_ で UD 形式 (CoNLL-U) に変換する係り受け解析用のエンコーダ
 
     係り受け解析結果を長単位の情報付きの CaboCha 形式 (:py:class:`ExCabochaDepEncoder`) にして、cabocha2ud で変換する。
-    品詞 (UPOS) と依存関係ラベルは cabocha2ud の規則で付く。
-    cabocha2ud は PyPI で公開されておらず、clone したフォルダの conf/ にある設定を使うため、
-    clone したフォルダで、今の Python (sys.executable) の別プロセスとして実行する。
+    品詞 (UPOS) と依存関係ラベルは cabocha2ud の規則で付く。既定の規則は BCCWJ 用 (conf/bccwj_<unit>_args.yaml)。
+    cabocha2ud がなければ GitHub から pip でインストールし、変換規則 (conf/) を cabocha2ud 置き場に取得する
+    (:py:func:`~monaka.ud_util.ensure_cabocha2ud`)。cabocha2ud は conf/ をカレントディレクトリから読むため、
+    cabocha2ud 置き場で、今の Python (sys.executable) の別プロセスとして実行する。
 
     Args:
         unit (str, optional): 語の単位。"suw" (短単位) か "luw" (長単位). Defaults to "suw".
-        cabocha2ud_dir (str, optional): cabocha2ud を clone したフォルダ (:py:func:`get_cabocha2ud_dir`)。
+        cabocha2ud_dir (str, optional): cabocha2ud 置き場 (:py:func:`~monaka.ud_util.get_cabocha2ud_dir`)。
+            clone した cabocha2ud のフォルダも指定できる。
         cabocha2ud_conf (str, optional): 変換の設定。cabocha2ud の conf/<名前>_<unit>_args.yaml の「名前」
-            (default, bccwj, gsd など) か、設定ファイルへのパス. Defaults to "default".
+            (bccwj, default, gsd など) か、設定ファイルへのパス. Defaults to "bccwj".
+        auto_install (bool, optional): cabocha2ud がなければ自動でインストールする. Defaults to True.
 
     :py:class:`~Registrable` で呼び出す際は"conllu"
     """
 
-    def __init__(self, unit: str = "suw", cabocha2ud_dir: Optional[str] = None, cabocha2ud_conf: str = "default",
-                 **kwargs) -> None:
+    def __init__(self, unit: str = "suw", cabocha2ud_dir: Optional[str] = None,
+                 cabocha2ud_conf: str = CABOCHA2UD_DEFAULT_CONF, auto_install: bool = True, **kwargs) -> None:
         super().__init__(**kwargs)
         if unit not in UD_UNITS:
             raise ValueError(f"unit must be one of {', '.join(UD_UNITS)}: {unit}")
         self.unit = unit
-        self.cabocha2ud_dir = get_cabocha2ud_dir(cabocha2ud_dir)
-        if not os.path.isfile(os.path.join(self.cabocha2ud_dir, "cabocha2ud", "__main__.py")):
-            raise FileNotFoundError(
-                f"cabocha2ud is not found in {self.cabocha2ud_dir}. "
-                f"Clone {CABOCHA2UD_URL} there (and `pip install` it for its dependencies), "
-                f"or specify the directory with ${CABOCHA2UD_DIR_ENV}.")
+        self.cabocha2ud_dir = ensure_cabocha2ud(cabocha2ud_dir, auto_install=auto_install)
         conf = cabocha2ud_conf
         if not os.path.isfile(conf):
             conf = os.path.join(self.cabocha2ud_dir, "conf", f"{cabocha2ud_conf}_{unit}_args.yaml")

@@ -192,12 +192,12 @@ Use `dep_genji_bccwj_attn` for classical Japanese (e.g. `--dic wabun`).
 The published dependency models predict dependency heads only, not relation labels:
 the relation is `root` for the root and `dep` (unspecified dependency in UD) for the others.
 The `conllu` output is converted with [cabocha2ud](https://github.com/udjapanese/cabocha2ud), which assigns UD PoS tags and
-relation labels (`nsubj`, `obj`, `case`, ...) by rules. `--ud-unit suw` (default) outputs SUW-based UD and `--ud-unit luw` outputs LUW-based UD.
-cabocha2ud is not on PyPI; clone it and install its dependencies first
-(another location can be given with `--cabocha2ud-dir` or `$MONAKA_CABOCHA2UD_DIR`):
+relation labels (`nsubj`, `obj`, `case`, ...) by the BCCWJ rules (`--cabocha2ud-conf` selects others).
+`--ud-unit suw` (default) outputs SUW-based UD and `--ud-unit luw` outputs LUW-based UD.
+cabocha2ud is not on PyPI; on first use Monaka installs it from its GitHub repository with pip (git is required)
+and fetches its conversion rules to `~/.cache/monaka/cabocha2ud`. `monaka download cabocha2ud` does this in advance:
 ```sh
-git clone https://github.com/udjapanese/cabocha2ud ~/.cache/monaka/cabocha2ud
-pip install ~/.cache/monaka/cabocha2ud
+monaka download cabocha2ud   # optional
 monaka parse {model} 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format conllu --ud-unit luw
 ```
 `ud` is a simple SUW-based CoNLL-U conversion without cabocha2ud (the head word of each Bunsetsu is chosen from its PoS).

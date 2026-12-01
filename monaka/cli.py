@@ -371,13 +371,18 @@ def download(target: str, dtype: DownloadType = typer.Option(DownloadType.UniDic
     target には UniDic の辞書名 (gendai, wabun など) か、モデル名を指定する。
     辞書は辞書置き場 (--dic-dir) に、モデルはモデル置き場 (--model-dir) に保存する。
     モデルは https://github.com/Monaka-AI/datastore から取得する (一覧は `monaka models`)。
+    target に cabocha2ud を指定すると、UD 形式 (conllu) への変換に使う cabocha2ud を GitHub から pip で
+    インストールし、変換規則 (conf/) を取得する (初めて conllu を出力するときにも自動で行う)。
     """
 
     import zipfile
     import glob
     import shutil
 
-    if target in UNIDIC_URLS:
+    if target == "cabocha2ud":
+        from monaka.ud_util import ensure_cabocha2ud
+        print(f"installed: {ensure_cabocha2ud(force=force)}")
+    elif target in UNIDIC_URLS:
         print(f"Downloading {target} UniDic dictionary...")
         base_dir = get_dic_dir(dic_dir)
         os.makedirs(base_dir, exist_ok=True)
@@ -473,9 +478,9 @@ def parse(model: str, inputs: List[str], device: str="cpu", batch: int=8, output
           ud_unit: str = typer.Option("suw", "--ud-unit",
                                       help="conllu の語の単位。suw (短単位) か luw (長単位)"),
           cabocha2ud_dir: Optional[str] = typer.Option(None, "--cabocha2ud-dir",
-                                                       help="conllu への変換に使う cabocha2ud を clone したフォルダ "
+                                                       help="conllu への変換に使う cabocha2ud 置き場 (変換規則 conf/ を置くフォルダ。clone したフォルダも指定可) "
                                                             "(省略時は $MONAKA_CABOCHA2UD_DIR、なければ ~/.cache/monaka/cabocha2ud)"),
-          cabocha2ud_conf: str = typer.Option("default", "--cabocha2ud-conf",
+          cabocha2ud_conf: str = typer.Option("bccwj", "--cabocha2ud-conf",
                                               help="cabocha2ud の変換設定 (conf/<名前>_<単位>_args.yaml の名前か、設定ファイルへのパス)"),
           ):
     """文(または文が1行ずつ書かれたファイル)を解析する
@@ -522,7 +527,7 @@ CONLLU_BUFFER = 1000 # cabocha2ud をまとめて実行する文の数
 
 def _parse_with_dep(model: str, dep_model: str, inputs: List[str], device: str, batch: int, output_format: str,
                     tokenizer: str, dic: str, dic_dir: Optional[str], model_dir_root: Optional[str],
-                    ud_unit: str = "suw", cabocha2ud_dir: Optional[str] = None, cabocha2ud_conf: str = "default"):
+                    ud_unit: str = "suw", cabocha2ud_dir: Optional[str] = None, cabocha2ud_conf: str = "bccwj"):
     """長単位・文節境界解析と文節係り受け解析を続けて行い、結果を出力する (monaka parse --dep-model)"""
     if output_format not in DEP_OUTPUT_FORMATS:
         raise typer.BadParameter(f"--output-format must be one of {', '.join(DEP_OUTPUT_FORMATS)} with --dep-model")
@@ -535,7 +540,7 @@ def _parse_with_dep(model: str, dep_model: str, inputs: List[str], device: str, 
         # モデルを読み込む前に、cabocha2ud と設定があるかを確かめる
         try:
             ud_encoder = Cabocha2UDDepEncoder(unit=ud_unit, cabocha2ud_dir=cabocha2ud_dir, cabocha2ud_conf=cabocha2ud_conf)
-        except (ValueError, FileNotFoundError) as e:
+        except (ValueError, FileNotFoundError, RuntimeError) as e:
             raise typer.BadParameter(str(e))
     nlp = dsl.Pipeline(dic=dic, dic_dir=dic_dir, device=device, model_dir=model_dir_root)
     nlp.add_pipe("luw", model=model, batch_size=batch)

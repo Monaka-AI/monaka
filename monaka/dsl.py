@@ -1116,7 +1116,7 @@ def load(model: Union[str, List[str], None] = "bccwj_core_bigbird", dic: str = "
 
 
 def to_conllu(docs: Iterable[Doc], unit: str = "suw", cabocha2ud_dir: Optional[str] = None,
-              cabocha2ud_conf: str = "default", sent_ids: Optional[Sequence[Any]] = None) -> List[Optional[str]]:
+              cabocha2ud_conf: str = "bccwj", sent_ids: Optional[Sequence[Any]] = None) -> List[Optional[str]]:
     """係り受け解析を行った複数の文を、cabocha2ud でまとめて UD 形式 (CoNLL-U) に変換する
 
     :py:meth:`Doc.format` の "conllu" と同じ変換を、cabocha2ud を 1 回だけ実行して行う。
@@ -1124,10 +1124,10 @@ def to_conllu(docs: Iterable[Doc], unit: str = "suw", cabocha2ud_dir: Optional[s
     Args:
         docs: 係り受け解析を行った Doc
         unit: 語の単位。"suw" (短単位) か "luw" (長単位). Defaults to "suw".
-        cabocha2ud_dir: cabocha2ud を clone したフォルダ. 省略時は環境変数 MONAKA_CABOCHA2UD_DIR、
+        cabocha2ud_dir: cabocha2ud 置き場 (変換規則 conf/ を置くフォルダ。clone したフォルダも指定可). 省略時は環境変数 MONAKA_CABOCHA2UD_DIR、
             なければ ~/.cache/monaka/cabocha2ud.
         cabocha2ud_conf: 変換の設定 (cabocha2ud の conf/<名前>_<unit>_args.yaml の「名前」か設定ファイルへのパス).
-            Defaults to "default".
+            Defaults to "bccwj" (BCCWJ 用の規則).
         sent_ids: 出力の sent_id (省略時は 0 からの通し番号)
 
     Returns:
