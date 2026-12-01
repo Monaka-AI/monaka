@@ -610,10 +610,16 @@ class ExCabochaDepEncoder(DepEncoder):
         feats = original.get('unidic')
         if not feats or any(len(f) == 0 for f in feats):
             raise ValueError("the excabocha format requires the UniDic features of short unit words ('unidic')")
+        from xml.sax.saxutils import escape
+
         luws = self.luw_columns(original)
         deps = original['dependency']
-        out = [f'#! DOC\t{original["sent_id"]}',
-               f'#! DOCATTR\t<sent_id># sent_id = {original["sent_id"]}</sent_id>']
+        # DOC 行の番号は整数でなければならないので、sent_id は DOCATTR にだけ書く (cabocha2ud はこれを sent_id にする)
+        doc_index = kwargs.get('doc_index')
+        if doc_index is None:
+            doc_index = original['sent_id'] if str(original['sent_id']).isdigit() else 0
+        out = [f'#! DOC\t{int(doc_index)}',
+               f'#! DOCATTR\t<sent_id># sent_id = {escape(str(original["sent_id"]))}</sent_id>']
         pbid = -1
         for token, bid, feat, luw in zip(original['tokens'], original['bid'], feats, luws):
             mark = ''
@@ -706,8 +712,8 @@ class Cabocha2UDDepEncoder(DepEncoder):
             src = os.path.join(tmp, "input.cabocha")
             dst = os.path.join(tmp, "output.conllu")
             with open(src, "w", encoding="utf-8") as f:
-                for o in originals:
-                    f.write(self.excabocha.encode(o) + "\n")
+                for i, o in enumerate(originals):
+                    f.write(self.excabocha.encode(o, doc_index=i) + "\n")
             env = dict(os.environ, PYTHONUTF8="1")
             proc = subprocess.run([sys.executable, "-m", "cabocha2ud", src, "-c", self.conf, "-w", dst],
                                   cwd=self.cabocha2ud_dir, env=env, capture_output=True, text=True,
