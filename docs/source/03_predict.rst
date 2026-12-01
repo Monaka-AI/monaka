@@ -317,7 +317,50 @@ JSON-L ファイルの解析 (predict)
    * - cabocha
      - CaboCha 形式。文節行は ``* 文節番号 係り先D`` (根の係り先は ``-1``)
    * - conllu
-     - UD の CoNLL-U 形式。文節の主辞が係り先の文節の主辞に係り、文節内の語は主辞に係ります。
+     - UD の CoNLL-U 形式。 `cabocha2ud <https://github.com/udjapanese/cabocha2ud>`_ で変換します(下記)。
+       ``--ud-unit`` で語の単位を短単位(``suw``、デフォルト)か長単位(``luw``)から選べます。
+   * - ud
+     - cabocha2ud を使わない簡易な CoNLL-U 形式(短単位のみ)。文節の主辞が係り先の文節の主辞に係り、
+       文節内の語は主辞に係ります。品詞は UniDic の品詞のまま、係り受け関係はモデルの出力です。
+   * - excabocha
+     - cabocha2ud に渡す、長単位の情報を付けた CaboCha 形式
+       (`UD-Japanese-GSDPUD-CaboCha <https://github.com/udjapanese/UD-Japanese-GSDPUD-Cabocha>`_ の形式)。
+
+CoNLL-U 形式(``conllu``)への変換には cabocha2ud を使います。cabocha2ud は PyPI で公開されていないため、
+clone して依存パッケージをインストールしておきます。clone したフォルダの ``conf/`` にある変換規則を使うので、
+Monaka は clone したフォルダで cabocha2ud を実行します。
+
+.. code-block:: sh
+
+    git clone https://github.com/udjapanese/cabocha2ud ~/.cache/monaka/cabocha2ud
+    pip install ~/.cache/monaka/cabocha2ud     # cabocha2ud の依存パッケージ
+
+    monaka parse bccwj_core_bigbird 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format conllu
+    monaka parse bccwj_core_bigbird 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format conllu --ud-unit luw
+
+clone する場所は ``~/.cache/monaka/cabocha2ud`` 以外でもよく、その場合は ``--cabocha2ud-dir`` か
+環境変数 ``MONAKA_CABOCHA2UD_DIR`` で指定します。変換の設定は ``--cabocha2ud-conf`` で選びます
+(cabocha2ud の ``conf/<名前>_<単位>_args.yaml`` の名前。デフォルトは ``default``。 ``bccwj`` 、 ``gsd`` なども指定できます。
+設定ファイルへのパスも指定できます)。
+
+UD の品詞(UPOS)と係り受け関係のラベル(``nsubj`` 、 ``obj`` 、 ``case`` など)は、cabocha2ud が規則で付けます。
+そのため、係り先のみを推定するモデルでも、ラベルの付いた UD が得られます。長単位(``--ud-unit luw``)では、
+「国立国語研究所」のような複数の短単位からなる長単位が 1 語になります。
+
+.. code-block:: text
+
+    # sent_id = 0
+    # text = 今日はいい天気ですね
+    1	今日	今日	NOUN	名詞-普通名詞-副詞可能	_	4	nsubj	_	BunsetuBILabel=B|BunsetuPositionType=SEM_HEAD|...
+    2	は	は	ADP	助詞-係助詞	_	1	case	_	BunsetuBILabel=I|BunsetuPositionType=SYN_HEAD|...
+    3	いい	良い	ADJ	形容詞-非自立可能-形容詞	_	4	acl	_	BunsetuBILabel=B|BunsetuPositionType=SEM_HEAD|...
+    4	天気	天気	NOUN	名詞-普通名詞-一般	_	0	root	_	BunsetuBILabel=B|BunsetuPositionType=ROOT|...
+    5	です	です	AUX	助動詞-助動詞-デス	_	4	cop	_	BunsetuBILabel=I|BunsetuPositionType=SYN_HEAD|...
+    6	ね	ね	PART	助詞-終助詞	_	4	mark	_	BunsetuBILabel=I|BunsetuPositionType=FUNC|...
+
+cabocha2ud に渡す長単位の素性のうち、活用型・活用形は長単位の最後の短単位のものを、読みは短単位の語形をつなげたものを使います。
+長単位の語彙素は、 ``luw_lemma`` コンポーネント(:doc:`04_dsl`)で推定していればその結果を、なければ短単位から作ったもの
+(「変更し」なら「変更する」)を使います。
 
 ``dependency`` は文節ごとの ``{"id": 文節番号, "head": 係り先の文節番号, "rel": 係り受け関係}`` のリストです
 (根は ``head`` が自分自身、 ``rel`` が ``root``)。
@@ -331,8 +374,9 @@ JSON-L ファイルの解析 (predict)
 
     現在公開している係り受け解析モデル(``dep_bccwj_bert_attn`` 、 ``dep_genji_bccwj_attn``)は係り先のみを学習したモデルで、
     係り受け関係のラベル(``nsubj`` 、 ``obj`` など)は推定しません。係り受け関係は根が ``root`` 、それ以外は
-    UD の未分類の関係 ``dep`` となり、短単位ごとのラベル(``rel``)は ``_`` になります。
-    CoNLL-U 形式などで使う文節の主辞は、品詞から決めます(文節内の最後の内容語。助詞・助動詞・補助記号・接尾辞は除き、
+    UD の未分類の関係 ``dep`` となり、短単位ごとのラベル(``rel``)は ``_`` になります
+    (``conllu`` では cabocha2ud が規則でラベルを付けます)。
+    簡易な CoNLL-U 形式(``ud``)で使う文節の主辞は、品詞から決めます(文節内の最後の内容語。助詞・助動詞・補助記号・接尾辞は除き、
     非自立可能の語よりそれ以外の語を優先)。
 
 すでに文節に区切られたデータ(1行1文の JSON)を係り受け解析する場合は ``monaka predict-dep`` を使います。
@@ -348,7 +392,7 @@ JSON-L ファイルの解析 (predict)
 .. code-block:: sh
 
     monaka predict-dep dep_bccwj_bert_attn input.jsonl                        # JSON-L で出力
-    monaka predict-dep dep_bccwj_bert_attn input.jsonl --encoder-name ud      # CoNLL-U 形式で出力
+    monaka predict-dep dep_bccwj_bert_attn input.jsonl --encoder-name ud      # 簡易な CoNLL-U 形式で出力
 
 出力形式
 =========

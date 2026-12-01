@@ -269,12 +269,22 @@ Span (長単位) / Bunsetsu (文節)
 :py:meth:`~monaka.dsl.Doc.format` で、 ``monaka parse --output-format`` と同じ形式の文字列にできます。
 ``node_format`` などの引数もそのまま渡せます。
 係り受け解析を行った場合は ``conllu`` (UD 形式)と ``cabocha`` で係り受けを含めて出力します。
+``conllu`` は `cabocha2ud <https://github.com/udjapanese/cabocha2ud>`_ で変換し(準備は :ref:`dependency-parsing` を参照)、
+``unit`` で語の単位を短単位(``"suw"``、デフォルト)か長単位(``"luw"``)から選べます。
+多くの文を変換する場合は、cabocha2ud を 1 回だけ実行する :py:func:`~monaka.dsl.to_conllu` のほうが速くなります。
+cabocha2ud を使わない簡易な変換(短単位のみ)は ``ud`` です。
 
 .. code-block:: python
 
     doc.format("bunsetsu-split")     # '今日は いい 天気ですね'
     doc.format("mecab", node_format="%m\t%l\t%b\n", eos_format="EOS\n")
-    doc.format("conllu")             # 係り受け解析後のみ
+    doc.format("conllu")             # 係り受け解析後のみ。短単位の UD
+    doc.format("conllu", unit="luw") # 長単位の UD
+    doc.format("conllu", cabocha2ud_dir="/path/to/cabocha2ud", cabocha2ud_conf="bccwj")
+
+    docs = list(nlp.pipe(sentences))
+    for out in monaka.to_conllu(docs, unit="luw"):   # まとめて変換 (変換できなかった文は None)
+        print(out, end="\n\n")
 
 :py:meth:`~monaka.dsl.Doc.to_dict` / :py:meth:`~monaka.dsl.Doc.to_json` で辞書・JSON にでき、
 :py:meth:`~monaka.dsl.Doc.from_dict` / :py:meth:`~monaka.dsl.Doc.from_json` で元に戻せます。

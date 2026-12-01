@@ -172,7 +172,7 @@ monaka parse {model} 今日はいい天気ですね --output-format mecab --node
 ### Bunsetsu dependency parsing
 
 Add `--dep-model` to parse Bunsetsu dependencies after LUW and Bunsetsu analysis (requires the `dep` extra: `pip install "monaka[dep]"`).
-The dependency model (about 2GB) is downloaded automatically. Output formats are `jsonl` (default), `cabocha` and `conllu`.
+The dependency model (about 2GB) is downloaded automatically. Output formats are `jsonl` (default), `cabocha`, `conllu`, `ud` and `excabocha`.
 ```sh
 monaka parse {model} 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format cabocha
 
@@ -191,7 +191,16 @@ EOS
 Use `dep_genji_bccwj_attn` for classical Japanese (e.g. `--dic wabun`).
 The published dependency models predict dependency heads only, not relation labels:
 the relation is `root` for the root and `dep` (unspecified dependency in UD) for the others.
-In the CoNLL-U output, the head word of each Bunsetsu is chosen from its PoS (the last content word).
+The `conllu` output is converted with [cabocha2ud](https://github.com/udjapanese/cabocha2ud), which assigns UD PoS tags and
+relation labels (`nsubj`, `obj`, `case`, ...) by rules. `--ud-unit suw` (default) outputs SUW-based UD and `--ud-unit luw` outputs LUW-based UD.
+cabocha2ud is not on PyPI; clone it and install its dependencies first
+(another location can be given with `--cabocha2ud-dir` or `$MONAKA_CABOCHA2UD_DIR`):
+```sh
+git clone https://github.com/udjapanese/cabocha2ud ~/.cache/monaka/cabocha2ud
+pip install ~/.cache/monaka/cabocha2ud
+monaka parse {model} 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format conllu --ud-unit luw
+```
+`ud` is a simple SUW-based CoNLL-U conversion without cabocha2ud (the head word of each Bunsetsu is chosen from its PoS).
 `monaka predict-dep` parses JSON-L input that is already split into Bunsetsu (see `docs/source/03_predict.rst`).
 
 ## Python API (pipeline DSL)
