@@ -372,6 +372,31 @@ monaka predict bccwj_core_bigbird input.jsonl --device 0
 ```
 The input of `predict` is a JSON-L file in which each line has a `"sentence"` field.
 
+## Evaluation
+
+Dependency parsing evaluated on the test sets (543 sentences) of [UD_Japanese-GSD](https://github.com/UniversalDependencies/UD_Japanese-GSD) (SUW) and
+[UD_Japanese-GSDLUW](https://github.com/UniversalDependencies/UD_Japanese-GSDLUW) (LUW), with models trained on BCCWJ
+(`bccwj_core_bigbird_cv0` for LUW and Bunsetsu, the `dep_bccwj_bert_attn` ensemble for dependencies, MeCab + UniDic `gendai`).
+The output is converted to UD with cabocha2ud (BCCWJ rules) and scored with the CoNLL 2018 shared task evaluation script (F1).
+"Gold SUW" gives the gold SUW segmentation; "gold SUW+LUW+Bunsetsu" also gives the gold LUW and Bunsetsu boundaries, so only dependencies are predicted.
+
+| Metric | Raw text (SUW) | Raw text (LUW) | Gold SUW (SUW) | Gold SUW (LUW) | Gold SUW+LUW+Bunsetsu (SUW) | Gold SUW+LUW+Bunsetsu (LUW) |
+|---|---|---|---|---|---|---|
+| Words | 98.72 | 98.66 | 100.00 | 98.82 | 100.00 | 100.00 |
+| UPOS | 96.87 | 96.51 | 97.89 | 96.60 | 98.07 | 99.99 |
+| Lemmas | 98.13 | 93.14 | 99.17 | 93.29 | 99.17 | 94.34 |
+| UAS | 92.55 | 92.53 | 94.62 | 92.79 | 95.99 | 96.42 |
+| LAS | 91.50 | 91.36 | 93.48 | 91.58 | 94.94 | 96.23 |
+| CLAS | 87.74 | 86.14 | 90.38 | 86.45 | 91.96 | 91.63 |
+| MLAS | 86.59 | 84.41 | 88.89 | 84.67 | 90.64 | 91.39 |
+| BLEX | 87.22 | 76.56 | 89.46 | 76.80 | 91.04 | 81.36 |
+
+The scripts are in `evaluation/ud_gsd/` (see `docs/source/07_evaluation.rst` for details):
+```sh
+python evaluation/ud_gsd/prepare.py        # fetch the treebanks and the evaluation script
+python evaluation/ud_gsd/evaluate_gsd.py   # parse, convert and score
+```
+
 ## Training monaka model
 
 ### LUW and Bunsetsu tokenizer/chunker
