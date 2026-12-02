@@ -91,8 +91,8 @@ def diff(gold: str, pred: str):
         gold (str): 入力前、あるいは正解のBCCWJ用TSV
         pred (str): 長単位解析後のBCCWJ用出力TSV
     """
-    with open(gold) as f1:
-        with open(pred) as f2:
+    with open(gold, encoding="utf-8") as f1:
+        with open(pred, encoding="utf-8") as f2:
             grd = csv.reader(f1, delimiter="\t")
             prd = csv.reader(f2, delimiter="\t")
             i = 0
@@ -122,12 +122,12 @@ def export_tsv(base: str, target: str):
         target (str): 学習用JSON-Lデータ
     """
     based = dict()
-    with open(base) as f:
+    with open(base, encoding="utf-8") as f:
         for line in f:
             js = json.loads(line)
             based[js["sentence"]] = js
 
-    with open(target) as f:
+    with open(target, encoding="utf-8") as f:
         for line in f:
             js = json.loads(line)
             name = js["sentence"]
@@ -150,9 +150,9 @@ def evaluate(gold: str, pred: str, corrects :List[str]=["luw(L)"], errors :List[
         fields (List[str], optional): 評価対象のフィールド. Defaults to ["bunsetsu1(L)", "luw(L)", "l_orthToken(L)", "l_reading(L)", "l_pos(L)", "l_cType(L)", "l_cForm(L)"].
     """
     output = dict()
-    with open(gold) as f1:
+    with open(gold, encoding="utf-8") as f1:
         grd = csv.reader(f1, delimiter="\t")
-        with open(pred) as f2:
+        with open(pred, encoding="utf-8") as f2:
             prd = csv.reader(f2, delimiter="\t")
             for rg, rp in zip(grd, prd):
                 crrct = False

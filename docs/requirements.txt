@@ -3,7 +3,7 @@
 sphinx
 pydata-sphinx-theme
 # autodoc で monaka の各モジュールを import するための軽量な依存
-numpy<2.0.0
+numpy>=1.24,<3
 registrable
 conllu
 typer

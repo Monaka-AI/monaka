@@ -371,13 +371,18 @@ def download(target: str, dtype: DownloadType = typer.Option(DownloadType.UniDic
     target には UniDic の辞書名 (gendai, wabun など) か、モデル名を指定する。
     辞書は辞書置き場 (--dic-dir) に、モデルはモデル置き場 (--model-dir) に保存する。
     モデルは https://github.com/Monaka-AI/datastore から取得する (一覧は `monaka models`)。
+    target に cabocha2ud を指定すると、UD 形式 (conllu) への変換に使う cabocha2ud を GitHub から pip で
+    インストールし、変換規則 (conf/) を取得する (初めて conllu を出力するときにも自動で行う)。
     """
 
     import zipfile
     import glob
     import shutil
 
-    if target in UNIDIC_URLS:
+    if target == "cabocha2ud":
+        from monaka.ud_util import ensure_cabocha2ud
+        print(f"installed: {ensure_cabocha2ud(force=force)}")
+    elif target in UNIDIC_URLS:
         print(f"Downloading {target} UniDic dictionary...")
         base_dir = get_dic_dir(dic_dir)
         os.makedirs(base_dir, exist_ok=True)
@@ -491,7 +496,14 @@ def parse(model: str, inputs: List[str], device: str="cpu", batch: int=8, output
           model_dir_root: Optional[str] = MODEL_DIR_OPTION,
           dep_model: Optional[str] = typer.Option(None, "--dep-model",
                                                   help="係り受け解析モデル (例: dep_bccwj_bert_attn)。指定すると文節係り受け解析も行う。"
-                                                       "出力形式は jsonl, cabocha, conllu"),
+                                                       "出力形式は jsonl, cabocha, conllu, ud, excabocha"),
+          ud_unit: str = typer.Option("suw", "--ud-unit",
+                                      help="conllu の語の単位。suw (短単位) か luw (長単位)"),
+          cabocha2ud_dir: Optional[str] = typer.Option(None, "--cabocha2ud-dir",
+                                                       help="conllu への変換に使う cabocha2ud 置き場 (変換規則 conf/ を置くフォルダ。clone したフォルダも指定可) "
+                                                            "(省略時は $MONAKA_CABOCHA2UD_DIR、なければ ~/.cache/monaka/cabocha2ud)"),
+          cabocha2ud_conf: str = typer.Option("bccwj", "--cabocha2ud-conf",
+                                              help="cabocha2ud の変換設定 (conf/<名前>_<単位>_args.yaml の名前か、設定ファイルへのパス)"),
           ):
     """文(または文が1行ずつ書かれたファイル)を解析する
 
@@ -501,15 +513,19 @@ def parse(model: str, inputs: List[str], device: str="cpu", batch: int=8, output
     --dic には辞書名 (辞書置き場 --dic-dir 内のフォルダ名) か、辞書フォルダへのパスを指定する。
     --dep-model を指定すると、長単位・文節境界解析の後に文節係り受け解析を行う
     (モデルの指定方法は MODEL と同じ。extras の dep が必要)。
+    係り受け解析の結果を --output-format conllu で出力する場合は、cabocha2ud
+    (https://github.com/udjapanese/cabocha2ud) で UD 形式に変換する。--ud-unit で短単位 (suw) と
+    長単位 (luw) のどちらを語の単位にするかを選ぶ。ud は cabocha2ud を使わない簡易な変換 (短単位のみ)。
     """
     if len(inputs) == 1 and os.path.exists(inputs[0]):
-        with open(inputs[0]) as f:
+        with open(inputs[0], encoding="utf-8") as f:
             inputs_ = [line.strip() for line in f]
     else:
         inputs_ = inputs
     if dep_model is not None:
         _parse_with_dep(model, dep_model, inputs_, device=device, batch=batch, output_format=output_format,
-                        tokenizer=tokenizer, dic=dic, dic_dir=dic_dir, model_dir_root=model_dir_root)
+                        tokenizer=tokenizer, dic=dic, dic_dir=dic_dir, model_dir_root=model_dir_root,
+                        ud_unit=ud_unit, cabocha2ud_dir=cabocha2ud_dir, cabocha2ud_conf=cabocha2ud_conf)
         return
     predictor = EnsemblePredictor(resolve_model_dirs(model, model_dir=model_dir_root), device=device)
     meta = list()
@@ -527,17 +543,27 @@ def parse(model: str, inputs: List[str], device: str="cpu", batch: int=8, output
             print('\n'.join(m))
         print(r.rstrip())
 
-DEP_OUTPUT_FORMATS = ("jsonl", "cabocha", "conllu")
+DEP_OUTPUT_FORMATS = ("jsonl", "cabocha", "conllu", "ud", "excabocha")
+CONLLU_BUFFER = 1000 # cabocha2ud をまとめて実行する文の数
 
 
 def _parse_with_dep(model: str, dep_model: str, inputs: List[str], device: str, batch: int, output_format: str,
-                    tokenizer: str, dic: str, dic_dir: Optional[str], model_dir_root: Optional[str]):
+                    tokenizer: str, dic: str, dic_dir: Optional[str], model_dir_root: Optional[str],
+                    ud_unit: str = "suw", cabocha2ud_dir: Optional[str] = None, cabocha2ud_conf: str = "bccwj"):
     """長単位・文節境界解析と文節係り受け解析を続けて行い、結果を出力する (monaka parse --dep-model)"""
     if output_format not in DEP_OUTPUT_FORMATS:
         raise typer.BadParameter(f"--output-format must be one of {', '.join(DEP_OUTPUT_FORMATS)} with --dep-model")
     if tokenizer != "mecab":
         raise typer.BadParameter("--dep-model supports only the mecab tokenizer")
     from monaka import dsl
+    from monaka.predictor import Cabocha2UDDepEncoder
+    ud_encoder = None
+    if output_format == "conllu":
+        # モデルを読み込む前に、cabocha2ud と設定があるかを確かめる
+        try:
+            ud_encoder = Cabocha2UDDepEncoder(unit=ud_unit, cabocha2ud_dir=cabocha2ud_dir, cabocha2ud_conf=cabocha2ud_conf)
+        except (ValueError, FileNotFoundError, RuntimeError) as e:
+            raise typer.BadParameter(str(e))
     nlp = dsl.Pipeline(dic=dic, dic_dir=dic_dir, device=device, model_dir=model_dir_root)
     nlp.add_pipe("luw", model=model, batch_size=batch)
     nlp.add_pipe("dependency", model=dep_model, batch_size=batch)
@@ -551,6 +577,9 @@ def _parse_with_dep(model: str, dep_model: str, inputs: List[str], device: str, 
         texts.append(inp)
         meta.append(m)
         m = list()
+    if ud_encoder is not None:
+        _print_conllu(ud_encoder, zip(meta, nlp.pipe(texts)))
+        return
     for i, (m, doc) in enumerate(zip(meta, nlp.pipe(texts))):
         if len(m) > 0:
             print("\n".join(m))
@@ -565,15 +594,43 @@ def _parse_with_dep(model: str, dep_model: str, inputs: List[str], device: str, 
             # 空文など係り受け解析の対象にならなかった文
             print("EOS" if output_format == "cabocha" else "")
         else:
-            out = doc.format(output_format)
             # sent_id は内部のバッチごとの番号なので、入力全体での文番号に置き換える
-            if output_format == "conllu":
-                out = out.replace(f"# sent_id = {doc._dep_raw['sent_id']}\n", f"# sent_id = {i}\n", 1)
-            else:
-                out = out.replace(f"# sent_id = {doc._dep_raw['sent_id']}</sent_id>", f"# sent_id = {i}</sent_id>", 1)
+            doc._dep_raw["sent_id"] = i
+            out = doc.format(output_format)
             print(out.rstrip())
-            if output_format == "conllu":
+            if output_format == "ud":
                 print()
+
+
+def _print_conllu(encoder, items) -> None:
+    """(メタ情報, Doc) の列を cabocha2ud でまとめて UD 形式に変換して出力する"""
+    buf = list()
+
+    def flush():
+        data = [doc._dep_data() for _, (_, doc) in buf if doc._dep_raw is not None]
+        outs = iter(encoder.encode_batch(data))
+        for i, (m, doc) in buf:
+            if len(m) > 0:
+                print("\n".join(m))
+            out = next(outs) if doc._dep_raw is not None else None
+            if out is None:
+                if doc._dep_raw is not None:
+                    print(f"warning: cabocha2ud did not convert sentence {i}: {doc.text}", file=sys.stderr)
+                # 空文など変換できなかった文は空行だけを出力する
+                print()
+                continue
+            print(out.rstrip())
+            print()
+        buf.clear()
+
+    for i, (m, doc) in enumerate(items):
+        if doc._dep_raw is not None:
+            # sent_id は内部のバッチごとの番号なので、入力全体での文番号に置き換える
+            doc._dep_raw["sent_id"] = i
+        buf.append((i, (m, doc)))
+        if len(buf) >= CONLLU_BUFFER:
+            flush()
+    flush()
 
 
 @app.command()
@@ -616,7 +673,7 @@ def predict(model: str, input_file: Path, device: str="cpu", batch: int=8, outpu
     https://github.com/Monaka-AI/datastore からモデル置き場 (--model-dir) に自動でダウンロードする。
     --dic には辞書名 (辞書置き場 --dic-dir 内のフォルダ名) か、辞書フォルダへのパスを指定する。
     """
-    with open(input_file) as f:
+    with open(input_file, encoding="utf-8") as f:
         inputs = [json.loads(line)["sentence"] for line in f]
     predictor = EnsemblePredictor(resolve_model_dirs(model, model_dir=model_dir_root), device=device)
     for r in predictor.predict(inputs, suw_tokenizer=tokenizer, suw_tokenizer_option={"dic": dic, "dic_path": dic_dir}, batch_size=batch, encoder_name=output_format, node_format=node_format, unk_format=unk_format, eos_format=eos_format, bos_format=bos_format):
@@ -634,7 +691,7 @@ def predict_lemma(model_dir: Path, input: str, mode: str='json', suffix:str='', 
     predictor = LemmaPredictor(model_dir=model_dir, device=device)
     if os.path.exists(input) and mode != 'jsonl':
         res = dict()
-        with open(input) as f:
+        with open(input, encoding="utf-8") as f:
             js = json.load(f)
         for k, v in js.items():
             u = dict()
@@ -646,7 +703,7 @@ def predict_lemma(model_dir: Path, input: str, mode: str='json', suffix:str='', 
             res[k] = v
         print(json.dumps(res, indent=True, ensure_ascii=False)) 
     elif os.path.exists(input) and mode=='jsonl':
-        with open(input) as f:
+        with open(input, encoding="utf-8") as f:
             for line in f:
                 js = json.loads(line)
                 lkeys = [k for k in js.keys() if k.startswith('LUW')]
@@ -698,10 +755,10 @@ def _eval_lemma(test_js, pred_js, target=None):
 
 @app.command()
 def evaluate_lemma(testfile: str, predfile: str, output_format: OutputFormat=OutputFormat.json):
-    with open(testfile) as f:
+    with open(testfile, encoding="utf-8") as f:
         test_js = json.load(f)
 
-    with open(predfile) as f:
+    with open(predfile, encoding="utf-8") as f:
         pred_js = json.load(f)
 
     res = _eval_lemma(test_js, pred_js)
@@ -728,7 +785,7 @@ def predict_dep(model_dir: str = typer.Argument(..., metavar="MODEL", help="係�
                 model_dir_root: Optional[str] = MODEL_DIR_OPTION):
     """文節係り受け解析を行う (入力は1行1文の JSON)"""
     predictor = DepPredictor(model_dir=resolve_model_dirs(model_dir, model_dir=model_dir_root))
-    with open(input) as f:
+    with open(input, encoding="utf-8") as f:
         input_ = [line for line in f]
     for i, res in enumerate(predictor.predict(input_, decoder_name, encoder_name, batch_size, device)):
         if 'cabocha' in encoder_name:
@@ -750,7 +807,7 @@ def score(gold_file: Path, pred_file: Path, targets: List[str]=("suw_span", "luw
         return [tuple(d[:L]) for d in data]
 
     reporters = {t:SpanBasedMetricReporter(t) for t in targets}
-    with open(gold_file) as gf, open(pred_file) as pf:
+    with open(gold_file, encoding="utf-8") as gf, open(pred_file, encoding="utf-8") as pf:
         for gline, pline in zip(gf, pf):
             gjs = json.loads(gline)
             pjs = json.loads(pline)
@@ -775,7 +832,7 @@ def score(gold_file: Path, pred_file: Path, targets: List[str]=("suw_span", "luw
 def convert(dencoder: str, encoder: str, file_path: Path):
     enc = Encoder.by_name(encoder)()
     dec = Decoder.by_name(dencoder)()
-    with open(file_path) as f:
+    with open(file_path, encoding="utf-8") as f:
         for line in f:
             js = json.loads(line)
             data = dec.decode(**js)
@@ -785,7 +842,7 @@ def convert(dencoder: str, encoder: str, file_path: Path):
 
 def jsonl_reader(inputfile: Path, batch: int):
     buf = list()
-    with open(inputfile) as f:
+    with open(inputfile, encoding="utf-8") as f:
         for line in f:
             js = json.loads(line)
             buf.append(js)
@@ -796,7 +853,7 @@ def jsonl_reader(inputfile: Path, batch: int):
 
 
 def field_loader(fname: Path, fields: List[str]):
-    with open(fname) as f:
+    with open(fname, encoding="utf-8") as f:
         reader = csv.reader(f, delimiter="\t")
         for row in reader:
             yield dict(zip(fields, row))
@@ -850,7 +907,7 @@ def predict_bccwj(inputfile: Path, outfile: str, model_dirs: List[str], device: 
         reader = bccwj_reader(inputfile, buffer, BCPEXPORT_LIST)
 
     
-    with open(outfile, 'w') as f:
+    with open(outfile, 'w', encoding="utf-8") as f:
         for b in reader:
 
             _batch = batch

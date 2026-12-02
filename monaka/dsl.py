@@ -46,8 +46,11 @@ from monaka.mylogging import logger
 __all__ = [
     "Doc", "Token", "Span", "Bunsetsu",
     "Pipeline", "Component", "SUWTokenizerComponent", "LUWChunker", "DependencyParser", "LUWLemmatizer",
-    "component", "load", "UNIDIC_FIELDS",
+    "component", "load", "to_conllu", "UNIDIC_FIELDS",
 ]
+
+#: 係り受け解析の結果を出力する形式 (:py:class:`~monaka.predictor.DepEncoder` の名前)
+DEP_FORMATS = ("conllu", "ud", "cabocha", "excabocha")
 
 
 #: UniDic (MeCab 用) の素性の並び。 :py:meth:`Token.feat` などで名前から素性を引く際に用いる。
@@ -559,11 +562,18 @@ class Doc:
         luw-split, csv, cabocha など) を指定できる。係り受け解析を行っている場合は、
         "conllu" (UD 形式) と "cabocha" は係り受けを含む形式で出力する。
         kwargs は Encoder に渡される (mecab の node_format など)。
+
+        "conllu" は `cabocha2ud <https://github.com/udjapanese/cabocha2ud>`_ で変換する
+        (:py:class:`~monaka.predictor.Cabocha2UDDepEncoder`)。 ``unit="luw"`` で長単位、
+        ``unit="suw"`` (既定) で短単位を単位とする UD を出力する。複数の文をまとめて変換する場合は
+        :py:func:`to_conllu` のほうが速い。"ud" は cabocha2ud を使わない簡易な変換
+        (短単位のみ、係り受けラベルはモデルの出力) で、"excabocha" は cabocha2ud に渡す
+        長単位の情報付きの CaboCha 形式。
         """
-        if name in ("conllu", "ud", "cabocha") and self._dep_raw is not None:
-            enc = DepEncoder.by_name("ud" if name == "conllu" else name)(**kwargs)
-            return enc.encode(copy.deepcopy(self._dep_raw))
-        if name in ("conllu", "ud"):
+        if name in DEP_FORMATS and self._dep_raw is not None:
+            enc = DepEncoder.by_name(name)(**kwargs)
+            return enc.encode(self._dep_data())
+        if name in DEP_FORMATS and name != "cabocha":
             raise ValueError(f"format '{name}' requires the dependency component")
         if self._luw is None or self._chunk is None:
             raise ValueError(f"format '{name}' requires the luw component")
@@ -572,6 +582,15 @@ class Doc:
                 "features": self._features if self._features is not None else [[] for _ in self._words]}
         data["meta"] = data["features"]
         return Encoder.by_name(name)(**kwargs).encode(**data)
+
+    def _dep_data(self) -> Dict:
+        """係り受け解析の結果に長単位の情報を加えた辞書 (DepEncoder の入力) を返す"""
+        d = copy.deepcopy(self._dep_raw)
+        if self._luw is not None:
+            d["luw"] = list(self._luw)
+        if self._luw_lemma is not None:
+            d["luw_lemma"] = list(self._luw_lemma)
+        return d
 
     def to_table(self) -> str:
         """短単位ごとの解析結果を表形式の文字列にする (確認用)"""
@@ -1094,3 +1113,43 @@ def load(model: Union[str, List[str], None] = "bccwj_core_bigbird", dic: str = "
     if lemma_model is not None:
         nlp.add_pipe("luw_lemma", model=lemma_model)
     return nlp
+
+
+def to_conllu(docs: Iterable[Doc], unit: str = "suw", cabocha2ud_dir: Optional[str] = None,
+              cabocha2ud_conf: str = "bccwj", sent_ids: Optional[Sequence[Any]] = None) -> List[Optional[str]]:
+    """係り受け解析を行った複数の文を、cabocha2ud でまとめて UD 形式 (CoNLL-U) に変換する
+
+    :py:meth:`Doc.format` の "conllu" と同じ変換を、cabocha2ud を 1 回だけ実行して行う。
+
+    Args:
+        docs: 係り受け解析を行った Doc
+        unit: 語の単位。"suw" (短単位) か "luw" (長単位). Defaults to "suw".
+        cabocha2ud_dir: cabocha2ud 置き場 (変換規則 conf/ を置くフォルダ。clone したフォルダも指定可). 省略時は環境変数 MONAKA_CABOCHA2UD_DIR、
+            なければ ~/.cache/monaka/cabocha2ud.
+        cabocha2ud_conf: 変換の設定 (cabocha2ud の conf/<名前>_<unit>_args.yaml の「名前」か設定ファイルへのパス).
+            Defaults to "bccwj" (BCCWJ 用の規則).
+        sent_ids: 出力の sent_id (省略時は 0 からの通し番号)
+
+    Returns:
+        List[Optional[str]]: 文ごとの UD 形式のテキスト。係り受け解析の対象にならなかった文
+        (空文など) や、cabocha2ud が変換しなかった文は None
+    """
+    from monaka.predictor import Cabocha2UDDepEncoder
+    docs = list(docs)
+    if sent_ids is None:
+        sent_ids = list(range(len(docs)))
+    if len(sent_ids) != len(docs):
+        raise ValueError(f"length of sent_ids ({len(sent_ids)}) and docs ({len(docs)}) differ")
+    enc = Cabocha2UDDepEncoder(unit=unit, cabocha2ud_dir=cabocha2ud_dir, cabocha2ud_conf=cabocha2ud_conf)
+    targets, data = list(), list()
+    for i, (doc, sid) in enumerate(zip(docs, sent_ids)):
+        if doc._dep_raw is None:
+            continue
+        d = doc._dep_data()
+        d["sent_id"] = sid
+        targets.append(i)
+        data.append(d)
+    res: List[Optional[str]] = [None] * len(docs)
+    for i, out in zip(targets, enc.encode_batch(data)):
+        res[i] = out
+    return res

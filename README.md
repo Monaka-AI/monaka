@@ -173,7 +173,7 @@ monaka parse {model} 今日はいい天気ですね --output-format mecab --node
 ### Bunsetsu dependency parsing
 
 Add `--dep-model` to parse Bunsetsu dependencies after LUW and Bunsetsu analysis (requires the `dep` extra: `pip install "monaka[dep]"`).
-The dependency model (about 2GB) is downloaded automatically. Output formats are `jsonl` (default), `cabocha` and `conllu`.
+The dependency model (about 2GB) is downloaded automatically. Output formats are `jsonl` (default), `cabocha`, `conllu`, `ud` and `excabocha`.
 ```sh
 monaka parse {model} 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format cabocha
 
@@ -192,7 +192,16 @@ EOS
 Use `dep_genji_bccwj_attn` for classical Japanese (e.g. `--dic wabun`).
 The published dependency models predict dependency heads only, not relation labels:
 the relation is `root` for the root and `dep` (unspecified dependency in UD) for the others.
-In the CoNLL-U output, the head word of each Bunsetsu is chosen from its PoS (the last content word).
+The `conllu` output is converted with [cabocha2ud](https://github.com/udjapanese/cabocha2ud), which assigns UD PoS tags and
+relation labels (`nsubj`, `obj`, `case`, ...) by the BCCWJ rules (`--cabocha2ud-conf` selects others).
+`--ud-unit suw` (default) outputs SUW-based UD and `--ud-unit luw` outputs LUW-based UD.
+cabocha2ud is not on PyPI; on first use Monaka installs it from its GitHub repository with pip (git is required)
+and fetches its conversion rules to `~/.cache/monaka/cabocha2ud`. `monaka download cabocha2ud` does this in advance:
+```sh
+monaka download cabocha2ud   # optional
+monaka parse {model} 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format conllu --ud-unit luw
+```
+`ud` is a simple SUW-based CoNLL-U conversion without cabocha2ud (the head word of each Bunsetsu is chosen from its PoS).
 `monaka predict-dep` parses JSON-L input that is already split into Bunsetsu (see `docs/source/03_predict.rst`).
 
 ## Python API (pipeline DSL)
@@ -376,6 +385,31 @@ On 50 modern Japanese sentences (Apple M2, 2 threads), int8 ONNX took about 0.22
 (PyTorch: about 1.06 s), and gave the same LUW/bunsetsu results and 317 of 318 identical heads.
 `MONAKA_ONNX_THREADS` sets the number of threads used by ONNX Runtime.
 BigBird models are exported with full attention, so results may differ from PyTorch for inputs longer than 704 subwords.
+
+## Evaluation
+
+Dependency parsing evaluated on the test sets (543 sentences) of [UD_Japanese-GSD](https://github.com/UniversalDependencies/UD_Japanese-GSD) (SUW) and
+[UD_Japanese-GSDLUW](https://github.com/UniversalDependencies/UD_Japanese-GSDLUW) (LUW), with models trained on BCCWJ
+(`bccwj_core_bigbird_cv0` for LUW and Bunsetsu, the `dep_bccwj_bert_attn` ensemble for dependencies, MeCab + UniDic `gendai`).
+The output is converted to UD with cabocha2ud (BCCWJ rules) and scored with the CoNLL 2018 shared task evaluation script (F1).
+"Gold SUW" gives the gold SUW segmentation; "gold SUW+LUW+Bunsetsu" also gives the gold LUW and Bunsetsu boundaries, so only dependencies are predicted.
+
+| Metric | Raw text (SUW) | Raw text (LUW) | Gold SUW (SUW) | Gold SUW (LUW) | Gold SUW+LUW+Bunsetsu (SUW) | Gold SUW+LUW+Bunsetsu (LUW) |
+|---|---|---|---|---|---|---|
+| Words | 98.72 | 98.66 | 100.00 | 98.82 | 100.00 | 100.00 |
+| UPOS | 96.87 | 96.51 | 97.89 | 96.60 | 98.07 | 99.99 |
+| Lemmas | 98.13 | 93.14 | 99.17 | 93.29 | 99.17 | 94.34 |
+| UAS | 92.55 | 92.53 | 94.62 | 92.79 | 95.99 | 96.42 |
+| LAS | 91.50 | 91.36 | 93.48 | 91.58 | 94.94 | 96.23 |
+| CLAS | 87.74 | 86.14 | 90.38 | 86.45 | 91.96 | 91.63 |
+| MLAS | 86.59 | 84.41 | 88.89 | 84.67 | 90.64 | 91.39 |
+| BLEX | 87.22 | 76.56 | 89.46 | 76.80 | 91.04 | 81.36 |
+
+The scripts are in `evaluation/ud_gsd/` (see `docs/source/07_evaluation.rst` for details):
+```sh
+python evaluation/ud_gsd/prepare.py        # fetch the treebanks and the evaluation script
+python evaluation/ud_gsd/evaluate_gsd.py   # parse, convert and score
+```
 
 ## Training monaka model
 

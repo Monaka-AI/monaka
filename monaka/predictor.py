@@ -18,6 +18,7 @@ import sys
 import csv
 import glob
 import json
+import shlex
 import torch
 import ipadic
 import fugashi
@@ -35,6 +36,8 @@ from monaka.model import LUWParserModel, init_device, is_master
 from monaka.dataset import LUWJsonLDataset, LemmaJsonDataset, ChunkDepJsonLDataset
 from monaka.metric import MetricReporter, SpanBasedMetricReporter
 from monaka.mylogging import logger
+from monaka.ud_util import (CABOCHA2UD_DIR_ENV, CABOCHA2UD_URL, CABOCHA2UD_DEFAULT_CONF, UD_UNITS,
+                            get_cabocha2ud_dir, ensure_cabocha2ud)
 
 BASE_DIR = os.path.abspath(os.path.dirname(__file__)) # monaka dir
 RESC_DIR = os.path.join(BASE_DIR, "resource") # monaka/resource dir (同梱の mecabrc と、従来の辞書・モデル置き場)
@@ -533,7 +536,199 @@ class CabochaDepEncoder(DepEncoder):
             out.append(f"{token.strip()}\t{','.join(feat) if feat else '_'}")
         out.append('EOS')
         return '\n'.join(out)
-            
+
+
+def _csv_join(cols: List[str]) -> str:
+    # cabocha2ud は素性を CSV として読むので、コンマを含む素性はクォートする
+    buf = io.StringIO()
+    csv.writer(buf, lineterminator="").writerow(cols)
+    return buf.getvalue()
+
+
+@DepEncoder.register("excabocha")
+class ExCabochaDepEncoder(DepEncoder):
+    """長単位の情報を付けた CaboCha 形式 (cabocha2ud の入力形式) に変換する係り受け解析用のエンコーダ
+
+    形態素行は「出現形 / 短単位の素性 / 長単位の出現形 / 長単位の素性 / 文節の先頭なら B」のタブ区切り
+    (`UD-Japanese-GSDPUD-CaboCha <https://github.com/udjapanese/UD-Japanese-GSDPUD-Cabocha>`_ の形式)。
+    長単位の素性は「品詞 (4 列), 活用型, 活用形, 読み, 語彙素」で、活用型・活用形は長単位の最後の短単位のものを、
+    読みは短単位の語形 (lForm) をつなげたものを使う。語彙素は original に "luw_lemma" (長単位ごとの語彙素) があればそれを、
+    なければ、短単位 1 つの長単位はその短単位の語彙素を、複数の短単位からなる長単位は最後の短単位だけを
+    基本形 (orthBase) にしたもの (「変更し」なら「変更する」) を使う。
+
+    original には :py:class:`DepPredictor` の出力に加えて、短単位の素性 "unidic" と、
+    短単位ごとの長単位ラベル "luw" (長単位の先頭は長単位品詞、それ以外は "*") が必要。
+    "luw" がない場合は短単位をそのまま長単位とみなす。
+
+    :py:class:`~Registrable` で呼び出す際は"excabocha"
+    """
+
+    CONJUGATING_POS = ("動詞", "形容詞", "助動詞")
+    N_SUW_FEATURES = 29 # UniDic (MeCab) の素性の数
+
+    @classmethod
+    def luw_columns(cls, original: Dict) -> List[Optional[List[str]]]:
+        """短単位ごとの長単位の列 (長単位の出現形と素性) を返す。長単位の先頭以外は None"""
+        tokens = original['tokens']
+        feats = original['unidic']
+        labels = original.get('luw') or original['pos']
+        lemmas = original.get('luw_lemma')
+        res: List[Optional[List[str]]] = [None] * len(tokens)
+        starts = [i for i, l in enumerate(labels) if i == 0 or '*' not in l]
+        for k, s in enumerate(starts):
+            e = starts[k + 1] if k + 1 < len(starts) else len(tokens)
+            pos = [p for p in labels[s].split('-') if p][:4]
+            pos += ['*'] * (4 - len(pos))
+            last = feats[e - 1]
+            ctype, cform = '', ''
+            if pos[0] in cls.CONJUGATING_POS and len(last) > 5:
+                ctype = last[4] if last[4] != '*' else ''
+                cform = last[5] if last[5] != '*' else ''
+            reading = ''.join(f[6] for f in feats[s:e] if len(f) > 6 and f[6] != '*')
+            if lemmas is not None and k < len(lemmas) and lemmas[k] not in ('', '_', None):
+                lemma = lemmas[k]
+            elif e - s == 1 and len(last) > 7 and last[7] != '*':
+                lemma = last[7] # 短単位 1 つの長単位は短単位の語彙素
+            else:
+                base = last[10] if len(last) > 10 and last[10] != '*' else tokens[e - 1]
+                lemma = ''.join(tokens[s:e - 1]) + base
+            res[s] = [''.join(tokens[s:e]), _csv_join(pos + [ctype, cform, reading, lemma])]
+        return res
+
+    def encode(self, original, **kwargs) -> str:
+        """
+        モデルが出力する形式を受け取って、長単位の情報を付けた CaboCha 形式に変換する
+
+        Args:
+            original (Dict):
+                モデル推論結果の辞書データ (短単位の素性 "unidic" と長単位ラベル "luw" を加えたもの)
+
+        Returns:
+            str:
+                長単位の情報を付けた CaboCha 形式のテキスト (1 文を 1 文書とする)
+        """
+        feats = original.get('unidic')
+        if not feats or any(len(f) == 0 for f in feats):
+            raise ValueError("the excabocha format requires the UniDic features of short unit words ('unidic')")
+        from xml.sax.saxutils import escape
+
+        luws = self.luw_columns(original)
+        deps = original['dependency']
+        # DOC 行の番号は整数でなければならないので、sent_id は DOCATTR にだけ書く (cabocha2ud はこれを sent_id にする)
+        doc_index = kwargs.get('doc_index')
+        if doc_index is None:
+            doc_index = original['sent_id'] if str(original['sent_id']).isdigit() else 0
+        out = [f'#! DOC\t{int(doc_index)}',
+               f'#! DOCATTR\t<sent_id># sent_id = {escape(str(original["sent_id"]))}</sent_id>']
+        pbid = -1
+        for token, bid, feat, luw in zip(original['tokens'], original['bid'], feats, luws):
+            mark = ''
+            if bid != pbid:
+                pbid = bid
+                head = deps[bid]['head']
+                if head == bid or head >= len(deps) or deps[bid]['rel'] == 'root':
+                    head = -1
+                # 主辞・機能語の位置 (0/0) は cabocha2ud が品詞から決め直す
+                out.append(f'* {bid} {head}D 0/0 0.000000')
+                mark = 'B'
+            feat = list(feat) + [''] * (self.N_SUW_FEATURES - len(feat))
+            ltoken, lfeat = luw if luw is not None else ('', '')
+            out.append('\t'.join([token.strip(), _csv_join(feat), ltoken, lfeat, mark]))
+        out.append('EOS')
+        return '\n'.join(out)
+
+
+@DepEncoder.register("conllu")
+class Cabocha2UDDepEncoder(DepEncoder):
+    """`cabocha2ud <https://github.com/udjapanese/cabocha2ud>`_ で UD 形式 (CoNLL-U) に変換する係り受け解析用のエンコーダ
+
+    係り受け解析結果を長単位の情報付きの CaboCha 形式 (:py:class:`ExCabochaDepEncoder`) にして、cabocha2ud で変換する。
+    品詞 (UPOS) と依存関係ラベルは cabocha2ud の規則で付く。既定の規則は BCCWJ 用 (conf/bccwj_<unit>_args.yaml)。
+    cabocha2ud がなければ GitHub から pip でインストールし、変換規則 (conf/) を cabocha2ud 置き場に取得する
+    (:py:func:`~monaka.ud_util.ensure_cabocha2ud`)。cabocha2ud は conf/ をカレントディレクトリから読むため、
+    cabocha2ud 置き場で、今の Python (sys.executable) の別プロセスとして実行する。
+
+    Args:
+        unit (str, optional): 語の単位。"suw" (短単位) か "luw" (長単位). Defaults to "suw".
+        cabocha2ud_dir (str, optional): cabocha2ud 置き場 (:py:func:`~monaka.ud_util.get_cabocha2ud_dir`)。
+            clone した cabocha2ud のフォルダも指定できる。
+        cabocha2ud_conf (str, optional): 変換の設定。cabocha2ud の conf/<名前>_<unit>_args.yaml の「名前」
+            (bccwj, default, gsd など) か、設定ファイルへのパス. Defaults to "bccwj".
+        auto_install (bool, optional): cabocha2ud がなければ自動でインストールする. Defaults to True.
+
+    :py:class:`~Registrable` で呼び出す際は"conllu"
+    """
+
+    def __init__(self, unit: str = "suw", cabocha2ud_dir: Optional[str] = None,
+                 cabocha2ud_conf: str = CABOCHA2UD_DEFAULT_CONF, auto_install: bool = True, **kwargs) -> None:
+        super().__init__(**kwargs)
+        if unit not in UD_UNITS:
+            raise ValueError(f"unit must be one of {', '.join(UD_UNITS)}: {unit}")
+        self.unit = unit
+        self.cabocha2ud_dir = ensure_cabocha2ud(cabocha2ud_dir, auto_install=auto_install)
+        conf = cabocha2ud_conf
+        if not os.path.isfile(conf):
+            conf = os.path.join(self.cabocha2ud_dir, "conf", f"{cabocha2ud_conf}_{unit}_args.yaml")
+        if not os.path.isfile(conf):
+            raise FileNotFoundError(f"cabocha2ud config is not found: {conf}")
+        self.conf = os.path.abspath(conf)
+        self.excabocha = ExCabochaDepEncoder()
+
+    def encode(self, original, **kwargs) -> str:
+        """
+        モデルが出力する形式を受け取って、UD形式(conllu形式)に変換する
+
+        Args:
+            original (Dict):
+                モデル推論結果の辞書データ (短単位の素性 "unidic" と長単位ラベル "luw" を加えたもの)
+
+        Returns:
+            str:
+                UD形式のテキスト
+        """
+        res = self.encode_batch([original])[0]
+        if res is None:
+            raise RuntimeError(f"cabocha2ud could not convert the sentence: {original.get('text', '')}")
+        return res
+
+    def encode_batch(self, originals: List[Dict]) -> List[Optional[str]]:
+        """複数の文をまとめて (cabocha2ud を 1 回だけ実行して) UD 形式に変換する
+
+        Args:
+            originals (List[Dict]): モデル推論結果の辞書データのリスト。sent_id は文ごとに異なること
+
+        Returns:
+            List[Optional[str]]: 文ごとの UD 形式のテキスト。cabocha2ud が変換しなかった文は None
+        """
+        import subprocess
+        import tempfile
+
+        if len(originals) == 0:
+            return []
+        sent_ids = [str(o['sent_id']) for o in originals]
+        if len(set(sent_ids)) != len(sent_ids):
+            raise ValueError("sent_id must be unique in a batch")
+        with tempfile.TemporaryDirectory() as tmp:
+            src = os.path.join(tmp, "input.cabocha")
+            dst = os.path.join(tmp, "output.conllu")
+            with open(src, "w", encoding="utf-8") as f:
+                for i, o in enumerate(originals):
+                    f.write(self.excabocha.encode(o, doc_index=i) + "\n")
+            env = dict(os.environ, PYTHONUTF8="1")
+            proc = subprocess.run([sys.executable, "-m", "cabocha2ud", src, "-c", self.conf, "-w", dst],
+                                  cwd=self.cabocha2ud_dir, env=env, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace")
+            if proc.returncode != 0 or not os.path.exists(dst):
+                raise RuntimeError(f"cabocha2ud failed (exit code {proc.returncode}):\n{proc.stderr[-2000:]}")
+            with open(dst, encoding="utf-8") as f:
+                blocks = [b.strip("\n") for b in f.read().split("\n\n") if b.strip()]
+        converted: Dict[str, str] = dict()
+        for b in blocks:
+            m = re.search(r"^# sent_id = (.*)$", b, flags=re.MULTILINE)
+            if m is not None:
+                converted[m.group(1).strip()] = b
+        return [converted.get(s) for s in sent_ids]
+
 
 def append_spans(data: Dict) -> Dict:
     """スパン情報を付与する
@@ -1444,7 +1639,9 @@ class MecabSUWTokenizer(SUWTokenizer):
         else:
             dicdir = resolve_dic(dic, dic_path)
             mecabrc = os.path.join(RESC_DIR, "mecabrc")
-            mecab_option = f"-r {mecabrc} -d {dicdir}"
+            # fugashi は引数を shlex (POSIX 規則) で分割するため、パスを引用する。
+            # 引用しないと Windows のパスの "\" や空白を含むパスが壊れる。
+            mecab_option = f"-r {shlex.quote(mecabrc)} -d {shlex.quote(dicdir)}"
             self.mecab = fugashi.GenericTagger(mecab_option)
 
     @staticmethod
@@ -1480,7 +1677,7 @@ class Predictor:
     def __init__(self, model_dir: str) -> None:
         self.model_dir = model_dir
         
-        with open(os.path.join(model_dir, "config.json")) as f:
+        with open(os.path.join(model_dir, "config.json"), encoding="utf-8") as f:
             self.config = json.load(f)
 
         self.config["dataeset_options"]["label_file"] = os.path.join(model_dir, "labels.json")
@@ -1497,7 +1694,7 @@ class Predictor:
 
         self.dataeset_options = self.config['dataeset_options']
 
-        with open(self.dataeset_options["label_file"]) as f:
+        with open(self.dataeset_options["label_file"], encoding="utf-8") as f:
             self.label_dic = json.load(f)
 
         self.inv_label_dic = {v:k for k, v in self.label_dic.items()}
@@ -1792,7 +1989,7 @@ class Predictor:
         dataset = LUWJsonLDataset(inputfile, **self.dataeset_options)
         dataloader = DataLoader(dataset, batch_size=batch_size, collate_fn=LUWJsonLDataset.collate_function)
         if outputfile is not None:
-            output = open(outputfile, "w")
+            output = open(outputfile, "w", encoding="utf-8")
 
         init_device(device)
         try:
@@ -1873,7 +2070,7 @@ class EnsemblePredictor:
     def __init__(self, model_dirs: List[str], device: str="cpu") -> None:
         self.model_dirs = model_dirs
         
-        with open(os.path.join(model_dirs[0], "config.json")) as f:
+        with open(os.path.join(model_dirs[0], "config.json"), encoding="utf-8") as f:
             self.config = json.load(f)
 
         self.config["dataeset_options"]["label_file"] = os.path.join(model_dirs[0], "labels.json")
@@ -1900,7 +2097,7 @@ class EnsemblePredictor:
         self.dataeset_options = self.config['dataeset_options']
         self.dataeset_options["fold_sentence"] = True
 
-        with open(self.dataeset_options["label_file"]) as f:
+        with open(self.dataeset_options["label_file"], encoding="utf-8") as f:
             self.label_dic = json.load(f)
 
         self.inv_label_dic = {v:k for k, v in self.label_dic.items()}
@@ -2189,6 +2386,7 @@ class EnsemblePredictor:
 
 
 from transformers import AutoModelForSeq2SeqLM, AutoTokenizer, AutoConfig, Seq2SeqTrainer, Seq2SeqTrainingArguments
+from monaka.tokenizer import load_auto_tokenizer
 from torch.utils.data import DataLoader
 
 class LemmaPredictor:
@@ -2203,10 +2401,10 @@ class LemmaPredictor:
     def __init__(self, model_dir: str, device='cpu') -> None:
         self.model_dir = model_dir
         self.device = device
-        with open(os.path.join(model_dir, "config.json")) as f:
+        with open(os.path.join(model_dir, "config.json"), encoding="utf-8") as f:
             self.config = json.load(f)
         self.model = AutoModelForSeq2SeqLM.from_pretrained(os.path.join(model_dir, "last-checkpoint")).to(device)
-        self.tokenizer = AutoTokenizer.from_pretrained(self.config['model_name'])
+        self.tokenizer = load_auto_tokenizer(self.config['model_name'])
         self.special_tokens = list(self.tokenizer.all_special_tokens)
         self.special_tokens.extend([" ", "▁", "_"])
         self.trainer = Seq2SeqTrainer(self.model, Seq2SeqTrainingArguments(".", per_device_eval_batch_size=8, predict_with_generate=True))
@@ -2371,7 +2569,7 @@ class DepPredictor:
         self.model_dir = self.model_dirs[0]
         model_dir = self.model_dir
 
-        with open(os.path.join(model_dir, "config.json")) as f:
+        with open(os.path.join(model_dir, "config.json"), encoding="utf-8") as f:
             self.config = json.load(f)
 
         self.config["dataeset_options"]["label_file"] = os.path.join(model_dir, "labels.json")
@@ -2404,12 +2602,12 @@ class DepPredictor:
 
         self.dataeset_options = self.config['dataeset_options']
 
-        with open(self.dataeset_options["label_file"]) as f:
+        with open(self.dataeset_options["label_file"], encoding="utf-8") as f:
             self.label_dic = json.load(f)
 
         self.inv_label_dic = {v:k for k, v in self.label_dic.items()}
 
-        with open(self.dataeset_options["rel_file"]) as f:
+        with open(self.dataeset_options["rel_file"], encoding="utf-8") as f:
             self.rel_dic = json.load(f)
 
         self.inv_rel_dic = {v:k for k, v in self.rel_dic.items()}
@@ -2460,7 +2658,7 @@ class DepPredictor:
             path = os.path.join(d, name)
             if not os.path.exists(path):
                 return None
-            with open(path) as f:
+            with open(path, encoding="utf-8") as f:
                 js = json.load(f)
             if name == "config.json":
                 return {k: js.get(k) for k in ("model_name", "model_config")}

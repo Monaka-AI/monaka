@@ -12,7 +12,7 @@ import numpy as np
 import torch
 import torch.distributed as dist
 from typing import Union, List, Dict, Optional, Any
-from monaka.tokenizer import Tokenizer, get_tokenizer
+from monaka.tokenizer import Tokenizer, get_tokenizer, load_auto_tokenizer
 from monaka.mylogging import logger
 from transformers import  AutoTokenizer
 
@@ -101,20 +101,20 @@ class ChunkDepJsonLDataset(torch.utils.data.Dataset):
         self.store_all = store_all
         self.wlsp_file = wlsp_file
 
-        with open(label_file) as f:
+        with open(label_file, encoding="utf-8") as f:
             self.label_dic = json.load(f)
 
-        with open(rel_file) as f:
+        with open(rel_file, encoding="utf-8") as f:
             self.rel_dic = json.load(f)
 
         if pos_file is not None :
-            with open(pos_file) as f:
+            with open(pos_file, encoding="utf-8") as f:
                 self.pos_dic = json.load(f)
         else:
             self.pos_dic = None
 
         if wlsp_file is not None:
-            with open(wlsp_file) as f:
+            with open(wlsp_file, encoding="utf-8") as f:
                 self.wlsp_dic = json.load(f)
         else:
             self.wlsp_dic = None
@@ -159,7 +159,7 @@ class ChunkDepJsonLDataset(torch.utils.data.Dataset):
         Args:
             jsonlfile (str): ファイルへのパス
         """
-        with open(jsonlfile) as f:
+        with open(jsonlfile, encoding="utf-8") as f:
             for line in f:
                 js = json.loads(line)
                 self.load_dict(js)
@@ -455,11 +455,11 @@ class LUWJsonLDataset(torch.utils.data.Dataset):
         self.fold_sentence = fold_sentence
         self.logger.warning(f"fold sentence {fold_sentence}")
 
-        with open(label_file) as f:
+        with open(label_file, encoding="utf-8") as f:
             self.label_dic = json.load(f)
 
         if pos_file is not None and not pos_as_tokens:
-            with open(pos_file) as f:
+            with open(pos_file, encoding="utf-8") as f:
                 self.pos_dic = json.load(f)
         else:
             self.pos_dic = None
@@ -505,7 +505,7 @@ class LUWJsonLDataset(torch.utils.data.Dataset):
         Args:
             jsonlfile (str): ファイルへのパス
         """
-        with open(jsonlfile) as f:
+        with open(jsonlfile, encoding="utf-8") as f:
             for line in f:
                 js = json.loads(line)
                 self.load_dict(js)
@@ -800,7 +800,7 @@ class LemmaJsonDataset(torch.utils.data.Dataset):
         """
         self.lemma = list()
         self.max_length = max_length
-        self.tokenizer = AutoTokenizer.from_pretrained(transformer_name)
+        self.tokenizer = load_auto_tokenizer(transformer_name)
         if isinstance(jsonfiles, str):
             self.load_data(jsonfiles, fields)
         else:
@@ -854,7 +854,7 @@ class LemmaJsonDataset(torch.utils.data.Dataset):
             fname (str): 対象ファイル
             fields (Optional[List[str]]): 利用するfieldのリスト
         """
-        with open(fname) as f:
+        with open(fname, encoding="utf-8") as f:
             data: Dict = json.load(f)
 
         self.load_dict(data, fields)
@@ -873,7 +873,7 @@ class LemmaJsonDataset(torch.utils.data.Dataset):
             }
             d["subwords"] = self.tokenizer(d["input"], max_length=self.max_length, padding='max_length', truncation=True, return_tensors="pt")
             d["input_ids"] =torch.LongTensor(d["subwords"]["input_ids"][0])
-            d["attention_mask"] = torch.tensor(d["subwords"]["attention_mask"])
+            d["attention_mask"] = d["subwords"]["attention_mask"][0]  # input_ids と同じく [max_length] にする
             d["target_subwords"] = self.tokenizer(d["target"], max_length=self.max_length, padding='max_length') if d['target'] is not None else None
             if d['target'] is not None:
                 d["labels"] = d["target_subwords"]["input_ids"]

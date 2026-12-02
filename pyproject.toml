@@ -20,10 +20,10 @@ classifiers = [
 ]
 # torch は GPU (CUDA) の有無などの環境に合わせて、先に PyTorch の公式手順でインストールすることを推奨
 dependencies = [
-    "numpy<2.0.0",
+    "numpy>=1.24,<3",  # 1.x 系と 2.x 系の両方に対応
     "protobuf",
     "torch>=2.10.0",  # CVE-2025-32434, CVE-2026-24747 (torch.load の任意コード実行) 対策
-    "transformers>=4.0,<5",  # v5 でトークナイザ API が変更されたため
+    "transformers>=4.41,<6",  # 4.x (4.41 以降、eval_strategy のため) と 5.x の両方に対応
     "registrable",
     "fugashi",
     "ipadic",

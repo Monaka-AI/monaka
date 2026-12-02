@@ -47,22 +47,22 @@ class LUWParserModel(nn.Module, Registrable):
         Returns:
             LUWParserModel: 生成されたモデル
         """
-        with open(label_file) as f:
+        with open(label_file, encoding="utf-8") as f:
             js = json.load(f)
             config["n_class"] = len(js)
 
         
-        with open(pos_file) as f:
+        with open(pos_file, encoding="utf-8") as f:
             js = json.load(f)
             config["n_pos"] = len(js)
 
         if rel_file is not None:
-            with open(rel_file) as f:
+            with open(rel_file, encoding="utf-8") as f:
                 js = json.load(f)
                 config["rel_class"] = len(js)
         
         if wlsp_file is not None:
-            with open(wlsp_file) as f:
+            with open(wlsp_file, encoding="utf-8") as f:
                 js = json.load(f)
                 config["n_wlsp"] = len(js)
 

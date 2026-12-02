@@ -14,7 +14,7 @@ app = typer.Typer(pretty_exceptions_show_locals=False)
 
 @app.command()
 def conllu2dep(fname: str):
-    with open(fname) as f:
+    with open(fname, encoding="utf-8") as f:
         for sent in parse_incr(f):
             res = dict()
             res.update(sent.metadata)
@@ -100,7 +100,7 @@ def conllu2dep(fname: str):
 def rulecheck(conllufiles: List[Path]):
     rules = dict()
     for fname in conllufiles:
-        with open(fname) as f:
+        with open(fname, encoding="utf-8") as f:
             for sent in parse_incr(f):
                 bid = -1
                 bids = list()
@@ -201,11 +201,11 @@ def core2unidic(corefilename: str, bunruifilename: str):
     32	%f[28]	lemmaID	語彙素ID	73439	29712
 
     """
-    with open(bunruifilename) as f:
+    with open(bunruifilename, encoding="utf-8") as f:
         rd = csv.reader(f, delimiter='\t')
         lemmaid2wlsp = {row[1].strip(): row[0].split(',')[0] for row in rd}
 
-    with open(corefilename) as f:
+    with open(corefilename, encoding="utf-8") as f:
         rd = csv.reader(f, delimiter='\t')
         ubuf = list()
         wbuf = list()
@@ -257,12 +257,12 @@ def core2unidic(corefilename: str, bunruifilename: str):
 def depWithCore(corejsonl: str, depjsonl: str):
     cdic = dict()
 
-    with open(corejsonl) as f:
+    with open(corejsonl, encoding="utf-8") as f:
         for line in f:
             js = json.loads(line)
             cdic[js['sample_id']] = js
             
-    with open(depjsonl) as f:
+    with open(depjsonl, encoding="utf-8") as f:
         for line in f:
             js = json.loads(line)
             tsid = js['sent_id']
@@ -296,23 +296,23 @@ def depWithCore(corejsonl: str, depjsonl: str):
 
 @app.command()
 def wlsp(datajsonl: str, bunruifilename: str, bunruihist: str, unidiccsv: str):
-    with open(bunruifilename) as f:
+    with open(bunruifilename, encoding="utf-8") as f:
         rd = csv.reader(f, delimiter='\t')
         next(rd) # skip header
         lemmaid2wlsp = {row[1].strip(): row[0].split(',')[0] for row in rd if len(row) > 1}
     
-    with open(bunruihist) as f:
+    with open(bunruihist, encoding="utf-8") as f:
         rd = csv.reader(f, delimiter='\t')
         next(rd) # skip header
         d2 = {row[1].strip(): f"{row[0][0]}.{row[0].strip()[1:]}" for row in rd if len(row) > 1}
         lemmaid2wlsp.update(d2)
     
-    with open('lemma2wlsp.json', 'w') as f:
+    with open('lemma2wlsp.json', 'w', encoding="utf-8") as f:
         json.dump(lemmaid2wlsp, f, ensure_ascii=False, indent=True)
 
     print(len(lemmaid2wlsp), file=sys.stderr)
 
-    with open(unidiccsv) as f:
+    with open(unidiccsv, encoding="utf-8") as f:
         rd = csv.reader(f)
         unid = dict()
         for row in rd:
@@ -323,7 +323,7 @@ def wlsp(datajsonl: str, bunruifilename: str, bunruihist: str, unidiccsv: str):
             d['-'.join(pos)] = {'rows': row, 'lemmaid':lemmaid, 'wlsp': lemmaid2wlsp.get(lemmaid, ''), 'pos': pos}
             unid[surface] = d
 
-    with open(datajsonl) as f:
+    with open(datajsonl, encoding="utf-8") as f:
         for line in f:
             js = json.loads(line)
             wlps = list()
@@ -352,7 +352,7 @@ def wlsp(datajsonl: str, bunruifilename: str, bunruihist: str, unidiccsv: str):
 @app.command()
 def wlsp_dict(bunruifilename: str):
     d = {"unk": 0, "pad": 1}
-    with open(bunruifilename) as f:
+    with open(bunruifilename, encoding="utf-8") as f:
         rd = csv.reader(f, delimiter='\t')
         for row in rd:
             wid = row[0].split(',')[0]
@@ -366,7 +366,7 @@ def score(goldjsonl:str, predjsonl:str):
     a = 0
     b = 0
     c = 0
-    with open(goldjsonl) as fg, open(predjsonl) as fp:
+    with open(goldjsonl, encoding="utf-8") as fg, open(predjsonl, encoding="utf-8") as fp:
         for lg, lp in zip(fg, fp):
             gold = json.loads(lg)
             pred = json.loads(lp)
@@ -382,7 +382,7 @@ def score(goldjsonl:str, predjsonl:str):
 
 @app.command()
 def to_cabocha(datajsonl, unidiccsv: str):
-    with open(unidiccsv) as f:
+    with open(unidiccsv, encoding="utf-8") as f:
         rd = csv.reader(f)
         unid = dict()
         for row in rd:
@@ -393,7 +393,7 @@ def to_cabocha(datajsonl, unidiccsv: str):
             d['-'.join(pos)] = {'rows': row, 'lemmaid':lemmaid, 'pos': pos}
             unid[surface] = d
 
-    with open(datajsonl) as f:
+    with open(datajsonl, encoding="utf-8") as f:
         for i, line in enumerate(f):
             js = json.loads(line)
             pbid = -1
@@ -423,7 +423,7 @@ def to_cabocha(datajsonl, unidiccsv: str):
 @app.command()
 def to_cabocha2(datajsonl):
 
-    with open(datajsonl) as f:
+    with open(datajsonl, encoding="utf-8") as f:
         for i, line in enumerate(f):
             js = json.loads(line)
             pbid = -1
@@ -669,18 +669,18 @@ def chj2jsonl(chjjsonl: str, bunruifilename: str, bunruihist: str):
   "corpusName(S)": "CHJ平安",
   "file(S)": "1101_古今和歌集_S001_仮名序"
     """
-    with open(bunruifilename) as f:
+    with open(bunruifilename, encoding="utf-8") as f:
         rd = csv.reader(f, delimiter='\t')
         next(rd) # skip header
         lemmaid2wlsp = {row[1].strip(): row[0].split(',')[0] for row in rd if len(row) > 1}
     
-    with open(bunruihist) as f:
+    with open(bunruihist, encoding="utf-8") as f:
         rd = csv.reader(f, delimiter='\t')
         next(rd) # skip header
         d2 = {row[1].strip(): f"{row[0][0]}.{row[0].strip()[1:]}" for row in rd if len(row) > 1}
         lemmaid2wlsp.update(d2)
     
-    with open(chjjsonl) as f:
+    with open(chjjsonl, encoding="utf-8") as f:
         for line in f:
             js = json.loads(line)
             tokens = [t for t in js['tokens'] if t['pos(S)'] not in ['空白', '記号-空白']]
@@ -729,7 +729,7 @@ def chj2jsonl(chjjsonl: str, bunruifilename: str, bunruihist: str):
 
 
 def read_cabocha(cabochafile:str):
-    with open(cabochafile) as f:
+    with open(cabochafile, encoding="utf-8") as f:
         dep = list()
         for line in f:
             if 'EOS' in line:
@@ -746,7 +746,7 @@ def read_cabocha(cabochafile:str):
 
 @app.command()
 def cabocha2jsonl(datajsonl:str, cabochafile:str):
-    with open(datajsonl) as f:
+    with open(datajsonl, encoding="utf-8") as f:
         for line, cdep in zip(f, read_cabocha(cabochafile)):
             js = json.loads(line)
             for d in cdep:
@@ -760,7 +760,7 @@ def cabocha2jsonl(datajsonl:str, cabochafile:str):
 def analyze_pred(goldjsonl: str, predjsonl: str):
     distacc = dict()
     relacc = dict()
-    with open(goldjsonl) as fg, open(predjsonl) as fp:
+    with open(goldjsonl, encoding="utf-8") as fg, open(predjsonl, encoding="utf-8") as fp:
         for lg, lp in zip(fg, fp):
             gold = json.loads(lg)
             pred = json.loads(lp)
