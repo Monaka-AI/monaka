@@ -135,7 +135,7 @@ SUW_LIST = [
     "lemma(S)",
     "meaning(S)",
     "pos(S)",
-    "cType(S)",
+    "sysCType(S)",
     "cForm(S)",
     "usage(S)",
     "pronToken(S)",
@@ -151,6 +151,36 @@ SUW_LIST = [
     "charEncloserOpen(S)",
     "charEncloserClose(S)",
     "originalText(S)"
+]
+
+
+SUW2_LIST = [
+    "file(S)",
+    "start(S)",
+    "end(S)",
+    "boundary(S)",
+    "orthToken(S)",
+    "reading(S)",
+    "lemma(S)",
+    "meaning(S)",
+    "pos(S)",
+    "sysCType(S)",
+    "cForm(S)",
+    "usage(S)",
+    "pronToken(S)",
+    "pronBase(S)",
+    "kana(S)",
+    "kanaBase(S)",
+    "form(S)",
+    "formBase(S)",
+    "formOrthBase(S)",
+    "formOrth(S)",
+    "orthBase(S)",
+    "wType(S)",
+    "charEncloserOpen(S)",
+    "charEncloserClose(S)",
+    "originalText(S)",
+    "rn"
 ]
 
 prv = 0
@@ -495,7 +525,7 @@ def bccwj_reader(inputfile: Path, batch: int, fields: List[str]):
 
 
 @app.command()
-def predict_bccwj(inputfile: Path, outfile: str, model_dirs: List[str], device: str="cpu", batch: int=1, buffer: int=10000, input_format: str="suw", output_format: str="bccwj"):
+def predict_bccwj(inputfile: Path, outfile: str, model_dirs: List[str], device: str="cpu", batch: int=1, buffer: int=10000, input_format: str="suw", output_format: str="bccwj", use_predicted_pos: bool=False):
     if input_format == "jsonl":
         reader = jsonl_reader(inputfile, buffer)
     elif input_format == "suw":
@@ -511,7 +541,7 @@ def predict_bccwj(inputfile: Path, outfile: str, model_dirs: List[str], device: 
             while _batch > 0:
                 try:
                     prd = EnsemblePredictor(model_dirs, device=device)
-                    outs = list(prd.predict_raw(b, output_format, _batch))
+                    outs = list(prd.predict_raw(b, output_format, _batch, use_predicted_pos=use_predicted_pos))
                     # success !
                     break
                 except RuntimeError: # CUDA out of memory
@@ -541,6 +571,8 @@ def test_loader(inputfile: Path, batch: int=1, input_format: str="suw", output_f
         reader = jsonl_reader(inputfile, batch)
     elif input_format == "suw":
         reader = bccwj_reader(inputfile, batch, SUW_LIST)
+    elif input_format == "suw2":
+        reader = bccwj_reader(inputfile, batch, SUW2_LIST)
     else:
         reader = bccwj_reader(inputfile, batch, BCPEXPORT_LIST)
     
