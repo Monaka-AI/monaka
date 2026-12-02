@@ -143,12 +143,19 @@ Cloud Run で複数のインスタンスに振り分けられても動くよう�
 
 ``--preload`` を付けると、起動時にモデルを読み込みます (最初のリクエストが遅くならないようにするため)。
 
-CPU で公開する場合は、ONNX (int8) に書き出したモデル(:ref:`onnx`)を使うと解析が速くなります。
+onnxruntime がインストールされていれば (``pip install "monaka[mcp,dep,onnx]"``)、既定で ONNX (int8) に
+書き出したモデル(:ref:`onnx`) ``bccwj_core_bigbird_onnx_int8`` と ``dep_bccwj_bert_attn_onnx_int8`` を使います。
+CPU では PyTorch のモデルより約5倍速くなります。
+
+Cloud Run 用の ``Dockerfile`` がリポジトリにあります。CPU 版の PyTorch・onnxruntime、ONNX (int8) モデル、
+現代語の UniDic (``gendai``) をイメージに含め、実行時は外部にアクセスしません
+(古典語の辞書は含めず、 ``MONAKA_MCP_DICTIONARIES=gendai`` で現代語だけを許可しています)。
 
 .. code-block:: sh
 
-    monaka_mcp --transport streamable-http --host 0.0.0.0 \
-        --model bccwj_core_bigbird_onnx_int8 --dep-model dep_bccwj_bert_attn_onnx_int8 --preload
+    gcloud builds submit --tag asia-northeast1-docker.pkg.dev/<プロジェクト>/monaka/monaka-mcp
+    gcloud run deploy monaka-mcp --image asia-northeast1-docker.pkg.dev/<プロジェクト>/monaka/monaka-mcp \
+        --region asia-northeast1 --cpu 2 --memory 4Gi --set-env-vars MONAKA_MCP_API_KEYS=<APIキー>
 
 クライアントからは、API キーをヘッダーに付けて接続します。
 
@@ -170,10 +177,12 @@ CPU で公開する場合は、ONNX (int8) に書き出したモデル(:ref:`onn
    * - ``--host`` / ``--port``
      - ``streamable-http`` の待ち受けアドレスとポート (既定: ``127.0.0.1`` / 環境変数 ``PORT`` か 8000)
    * - ``--model``
-     - 長単位・文節解析モデル (既定: ``bccwj_core_bigbird``)
+     - 長単位・文節解析モデル (既定: onnxruntime があれば ``bccwj_core_bigbird_onnx_int8`` 、
+       なければ ``bccwj_core_bigbird``)
    * - ``--dep-model``
      - 係り受け解析モデル (例: 現代語は ``dep_bccwj_bert_attn`` 、古典語は ``dep_genji_bccwj_attn``)。
-       指定しない場合、 ``parse`` はエラーを返す。カンマ区切りで複数指定するとアンサンブルする
+       既定は onnxruntime があれば ``dep_bccwj_bert_attn_onnx_int8`` 、なければ指定なし。
+       指定がない (または ``none`` の) 場合、 ``parse`` はエラーを返す。カンマ区切りで複数指定するとアンサンブルする
    * - ``--device``
      - ``cpu`` (既定) または GPU 番号
    * - ``--model-dir`` / ``--dic-dir``
@@ -191,9 +200,9 @@ CPU で公開する場合は、ONNX (int8) に書き出したモデル(:ref:`onn
    * - 環境変数
      - 内容
    * - ``MONAKA_MCP_MODEL``
-     - 長単位・文節解析モデル (既定: ``bccwj_core_bigbird``)
+     - 長単位・文節解析モデル (既定は ``--model`` と同じ)
    * - ``MONAKA_MCP_DEP_MODEL``
-     - 係り受け解析モデル (カンマ区切りで複数指定するとアンサンブル)
+     - 係り受け解析モデル (既定は ``--dep-model`` と同じ。カンマ区切りで複数指定するとアンサンブル)
    * - ``MONAKA_MCP_DEVICE``
      - ``cpu`` または GPU 番号 (既定: ``cpu``)
    * - ``MONAKA_MCP_DICTIONARIES``

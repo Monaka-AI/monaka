@@ -21,8 +21,11 @@ Claude などの MCP クライアントから、Monaka の文節区切り・長�
 
 設定 (コマンドライン引数、または環境変数):
 
-* ``MONAKA_MCP_MODEL``: 長単位・文節解析モデル (既定: bccwj_core_bigbird)
-* ``MONAKA_MCP_DEP_MODEL``: 係り受け解析モデル (未指定の場合 parse は使えない。カンマ区切りで複数指定するとアンサンブル)
+* ``MONAKA_MCP_MODEL``: 長単位・文節解析モデル (既定: onnxruntime があれば
+  bccwj_core_bigbird_onnx_int8、なければ bccwj_core_bigbird)
+* ``MONAKA_MCP_DEP_MODEL``: 係り受け解析モデル (既定: onnxruntime があれば dep_bccwj_bert_attn_onnx_int8、
+  なければ未指定。未指定の場合 parse は使えない。カンマ区切りで複数指定するとアンサンブル。
+  "none" で無効化)
 * ``MONAKA_MCP_DEVICE``: "cpu" または GPU 番号 (既定: cpu)
 * ``MONAKA_MCP_DICTIONARIES``: 利用を許可する辞書名 (カンマ区切り。既定: すべて)
 * ``MONAKA_MCP_MAX_CHARS``: 1回の呼び出しの最大文字数 (既定: 5000)
@@ -71,12 +74,24 @@ def _env_int(name: str, default: int) -> int:
     return int(v) if v else default
 
 
+#: onnxruntime がある場合の既定モデル (CPU で速い ONNX int8 版)
+ONNX_MODEL = "bccwj_core_bigbird_onnx_int8"
+ONNX_DEP_MODEL = "dep_bccwj_bert_attn_onnx_int8"
+
+
+def _has_onnxruntime() -> bool:
+    import importlib.util
+    return importlib.util.find_spec("onnxruntime") is not None
+
+
 class Settings:
     """サーバーの設定 (環境変数から読み込み、コマンドライン引数で上書きする)"""
 
     def __init__(self) -> None:
-        self.model: str = os.environ.get("MONAKA_MCP_MODEL", "bccwj_core_bigbird")
-        self.dep_model: Optional[str] = os.environ.get("MONAKA_MCP_DEP_MODEL") or None
+        onnx = _has_onnxruntime()
+        self.model: str = os.environ.get("MONAKA_MCP_MODEL") or (ONNX_MODEL if onnx else "bccwj_core_bigbird")
+        dep = os.environ.get("MONAKA_MCP_DEP_MODEL") or (ONNX_DEP_MODEL if onnx else None)
+        self.dep_model: Optional[str] = None if dep is None or dep.lower() == "none" else dep
         self.device: str = os.environ.get("MONAKA_MCP_DEVICE", "cpu")
         self.model_dir: Optional[str] = None
         self.dic_dir: Optional[str] = None
@@ -197,12 +212,22 @@ class Engine:
                                              batch_size=settings.batch_size, model_dir=settings.model_dir)
         return self._dep
 
-    def preload(self) -> None:
-        """モデルを読み込んでおく (係り受けモデルは設定されている場合のみ)"""
+    def preload(self, dic: Optional[str] = None) -> None:
+        """モデルを読み込み、辞書 dic で1文解析してパイプラインを準備しておく
+
+        係り受けモデルは設定されている場合のみ読み込む。dic を省略すると、許可された辞書の先頭
+        (制限がなければ gendai) を使う。インストールされていなければ解析は省略する。
+        """
         with self._lock:
             dsl = self._components()
             if settings.dep_model is not None:
                 self._dependency(dsl)
+        dic = dic or (settings.dictionaries[0] if settings.dictionaries else "gendai")
+        if _is_installed(dic):
+            # トークナイザの読み込みなど、最初の解析だけにかかる処理を済ませておく
+            self.analyze(["今日はいい天気ですね。"], dic)
+            if settings.dep_model is not None:
+                self.analyze(["今日はいい天気ですね。"], dic, dependency=True)
 
     def pipeline(self, dic: str, dependency: bool = False):
         dsl = self._components()
@@ -228,6 +253,13 @@ class Engine:
 
 
 def _release_memory() -> None:
+    """GPU のメモリを解放する
+
+    gc.collect() は torch などを読み込んだプロセスでは 1 回 0.4 秒ほどかかり、1 文の解析より遅いため、
+    GPU を使う場合だけ行う (CPU では通常の GC に任せる)。
+    """
+    if settings.device == "cpu":
+        return
     import gc
     gc.collect()
     try:
@@ -443,15 +475,23 @@ class APIKeyMiddleware:
         self.app = app
         self.keys = set(keys)
 
-    def _key(self, scope) -> Optional[str]:
+    def _candidates(self, scope) -> List[str]:
+        """リクエストに含まれるキーの候補
+
+        Cloud Run の IAM 認証を併用すると Authorization には ID トークンが入るため、
+        X-API-Key も合わせて確認する。
+        """
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+        out = list()
         auth = headers.get("authorization", "")
         if auth.lower().startswith("bearer "):
-            return auth[7:].strip()
-        return headers.get("x-api-key")
+            out.append(auth[7:].strip())
+        if headers.get("x-api-key"):
+            out.append(headers["x-api-key"].strip())
+        return out
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and self._key(scope) not in self.keys:
+        if scope["type"] == "http" and not any(k in self.keys for k in self._candidates(scope)):
             body = b'{"error": "unauthorized"}'
             await send({"type": "http.response.start", "status": 401,
                         "headers": [(b"content-type", b"application/json"),
@@ -499,7 +539,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     args = p.parse_args(argv)
 
     settings.model = args.model
-    settings.dep_model = args.dep_model
+    settings.dep_model = None if args.dep_model is None or args.dep_model.lower() == "none" else args.dep_model
     settings.device = args.device
     settings.model_dir = args.model_dir
     settings.dic_dir = args.dic_dir

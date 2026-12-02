@@ -309,7 +309,9 @@ pip install "monaka[mcp,dep]"
 
 Every analysis tool takes `text`, `dic` (UniDic dictionary name, default `gendai`) and `output_format`.
 Long text is split into sentences on line breaks and `。．！？!?` (not inside brackets such as 「」).
-`parse` needs a dependency model (`--dep-model` or `MONAKA_MCP_DEP_MODEL`).
+If `onnxruntime` is installed (`pip install "monaka[mcp,dep,onnx]"`), the server uses the ONNX int8 models
+(`bccwj_core_bigbird_onnx_int8` and `dep_bccwj_bert_attn_onnx_int8`) by default, which are about 5x faster on CPU.
+Otherwise `parse` needs a dependency model (`--dep-model` or `MONAKA_MCP_DEP_MODEL`).
 
 Use it locally from Claude Code (stdio):
 ```sh
@@ -331,11 +333,16 @@ MONAKA_MCP_API_KEYS=<key> monaka_mcp --transport streamable-http --host 0.0.0.0 
 claude mcp add --transport http monaka https://<host>/mcp --header "Authorization: Bearer <key>"
 ```
 
-Main settings (environment variables): `MONAKA_MCP_MODEL` (default `bccwj_core_bigbird`), `MONAKA_MCP_DEP_MODEL`,
+Main settings (environment variables): `MONAKA_MCP_MODEL`, `MONAKA_MCP_DEP_MODEL` (`none` disables `parse`),
 `MONAKA_MCP_DEVICE`, `MONAKA_MCP_DICTIONARIES` (allowed dictionaries), `MONAKA_MCP_MAX_CHARS` (5000),
 `MONAKA_MCP_MAX_SENTENCES` (100), `MONAKA_MCP_MAX_SENTENCE_CHARS` (300), `MONAKA_MCP_TIMEOUT` (60 sec) and
 `MONAKA_MCP_API_KEYS` (if set, HTTP requests need `Authorization: Bearer <key>` or `X-API-Key: <key>`).
 See `docs/source/06_mcp.rst` for details.
+
+A `Dockerfile` for Cloud Run (CPU, ONNX int8 models, modern Japanese dictionary only) is included:
+```sh
+gcloud builds submit --tag asia-northeast1-docker.pkg.dev/<project>/monaka/monaka-mcp
+```
 
 ## Model download
 

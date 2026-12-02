@@ -1,0 +1,8 @@
+# Docker イメージには pyproject.toml・README.md・LICENSE・monaka/ だけを使う
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!monaka/
+**/__pycache__
+**/*.pyc

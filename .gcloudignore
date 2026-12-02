@@ -1,0 +1,10 @@
+# gcloud builds submit でアップロードするファイル (.dockerignore と同じく必要なものだけ)
+/*
+!/Dockerfile
+!/.dockerignore
+!/pyproject.toml
+!/README.md
+!/LICENSE
+!/monaka/
+__pycache__/
+*.pyc
