@@ -199,12 +199,21 @@ def _copy_meta(src_dir: str, out_dir: str, files: Sequence[str]) -> None:
             shutil.copy(p, os.path.join(out_dir, f))
 
 
-def _export(graph, args, input_names, output_names, dynamic_axes, path: str) -> None:
+def _export(graph, args, input_names, output_names, dynamic_axes, path: str, ref=None) -> None:
+    """graph を ONNX に書き出し、ONNX Runtime での出力が ref (torch の出力) と一致するかを確かめる"""
     import torch
     graph.eval()
     with torch.no_grad():
         torch.onnx.export(graph, args, path, input_names=input_names, output_names=output_names,
                           dynamic_axes=dynamic_axes, opset_version=17, do_constant_folding=True, dynamo=False)
+    if ref is None:
+        return
+    if not isinstance(ref, (tuple, list)):
+        ref = (ref,)
+    sess = _session(path)
+    outs = sess.run(None, {n: a.detach().cpu().numpy().astype(np.int64) for n, a in zip(input_names, args)})
+    for name, r, o in zip(output_names, ref, outs):
+        _check(f"{name} (ONNX Runtime)", r, torch.from_numpy(o))
 
 
 def quantize(src: str, dst: str) -> None:
@@ -267,7 +276,7 @@ def export_luw(model_dirs: List[str], out_dir: str, int8: bool = False, sample: 
     tmp = os.path.join(out_dir, "model.fp32.tmp.onnx")
     _export(graph, batch, ["input_ids", "word_ids", "pos_ids"], ["logits"],
             {"input_ids": {0: "batch", 1: "subwords"}, "word_ids": {0: "batch", 1: "subwords"},
-             "pos_ids": {0: "batch", 1: "words"}, "logits": {0: "batch", 1: "words"}}, tmp)
+             "pos_ids": {0: "batch", 1: "words"}, "logits": {0: "batch", 1: "words"}}, tmp, ref=ref)
     return _finish(tmp, out_dir, int8, {"type": "luw", "members": [os.path.basename(os.path.normpath(d)) for d in model_dirs]})
 
 
@@ -305,7 +314,7 @@ def export_dep(model_dirs: List[str], out_dir: str, int8: bool = False, sample: 
             {"input_ids": {0: "batch", 1: "subwords"}, "word_ids": {0: "batch", 1: "subwords"},
              "chunk_ids": {0: "batch", 1: "words"}, "pos_ids": {0: "batch", 1: "words"},
              "dep_prob": {0: "batch", 1: "chunks", 2: "chunks"}, "deprel": {0: "batch", 2: "chunks", 3: "chunks"},
-             "word": {0: "batch", 1: "words"}}, tmp)
+             "word": {0: "batch", 1: "words"}}, tmp, ref=ref)
     return _finish(tmp, out_dir, int8, {"type": "dep", "members": [os.path.basename(os.path.normpath(d)) for d in pred.model_dirs]})
 
 
