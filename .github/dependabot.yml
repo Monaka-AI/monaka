@@ -1,0 +1,31 @@
+# Dependabot の設定
+#
+# - github-actions: ワークフローで使う Action (コミット SHA で固定) を週1回まとめて更新する PR を作る
+# - pip: バージョン更新の PR は作らず (open-pull-requests-limit: 0)、
+#        脆弱性が見つかったときのセキュリティ更新だけを受け取る
+#        (リポジトリの Settings -> Code security で
+#         "Dependabot alerts" と "Dependabot security updates" を有効にしてください)
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    target-branch: dev/merge
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "ci"
+
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+
+  - package-ecosystem: pip
+    directory: "/docs"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0

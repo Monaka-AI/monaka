@@ -1,7 +1,36 @@
 # Monaka
 A Japanese parser (including support for historical Japanese)
 
+Documentation (Japanese): https://monaka-ai.github.io/monaka/
+
 ## Installation
+
+Monaka requires Python 3.10 or later.
+
+If you use a GPU, install [PyTorch](https://pytorch.org/get-started/locally/) for your environment (CUDA version) first.
+Otherwise the default `torch` package is installed automatically.
+
+```sh
+pip install monaka
+```
+
+To install the latest development version from GitHub:
+```sh
+pip install git+https://github.com/Monaka-AI/monaka.git
+```
+
+Optional features are installed with extras:
+
+| extra | for |
+|-------|-----|
+| `dep` | Bunsetsu dependency parsing (`ufal.chu_liu_edmonds`) |
+| `mcp` | MCP server `monaka_mcp` (Python 3.10+) |
+| `train` | training models with `monaka_train` |
+| `doc` | building the documentation |
+
+```sh
+pip install "monaka[dep,train]"
+```
 
 ## Parse
 
@@ -29,10 +58,39 @@ Available dictionaries: (x/y means y is alternative of x.)
 | 70_waka | 和歌 |
 | 80_kansai_hougen | 関西方言 |
 
+Dictionaries are stored in the dictionary directory (`~/.cache/monaka` by default; see [Dictionary and model directories](#dictionary-and-model-directories)).
+You can also use a UniDic dictionary that is already installed on your system by passing its path to `--dic`:
+```sh
+monaka parse {model} 今日はいい天気ですね --dic /usr/local/lib/mecab/dic/unidic
+```
+
+### Dictionary and model directories
+
+The directories for UniDic dictionaries and Monaka models can be changed with environment variables or command options.
+The priority is: command option > environment variable > `~/.cache/monaka` (default; `$XDG_CACHE_HOME/monaka` if `XDG_CACHE_HOME` is set).
+
+| target | option | environment variable | default |
+|--------|--------|----------------------|---------|
+| UniDic dictionaries | `--dic-dir` | `MONAKA_DIC_DIR` | `~/.cache/monaka` |
+| Monaka models | `--model-dir` | `MONAKA_MODEL_DIR` | `~/.cache/monaka` |
+
+For example, to keep dictionaries in a shared MeCab dictionary directory:
+```sh
+export MONAKA_DIC_DIR=/usr/local/lib/mecab/dic
+monaka download wabun          # -> /usr/local/lib/mecab/dic/wabun
+monaka parse {model} 今は昔竹取の翁といふものありけり --dic wabun
+```
+
+`--dic` accepts either a dictionary name in the dictionary directory or a path to a dictionary directory.
+Dictionaries and models that were installed in `monaka/resource` (the default of earlier versions) are still found.
+
 Then, call parse command:
 ```sh
 monaka parse {model} 今日はいい天気ですね
 ```
+
+`{model}` is either a model name (e.g. `bccwj_core_bigbird`) or a path to a model directory.
+A model name that is not installed yet is downloaded automatically from GitHub (see [Model download](#model-download)).
 
 output:
 ```json
@@ -56,9 +114,9 @@ output:
   "luw": [
     "名詞-普通名詞-一般",
     "助詞-係助詞",
-    "形容詞-一般-形容詞",
+    "形容詞-一般",
     "名詞-普通名詞-一般",
-    "助動詞-助動詞-デス",
+    "助動詞",
     "助詞-終助詞"
   ],
   "chunk": [
@@ -87,9 +145,9 @@ monaka parse {model} 今日はいい天気ですね --output-format mecab
 
 今日    キョー  キョウ  今日    名詞-普通名詞-副詞可能  *       *       *       名詞-普通名詞-一般      B
 は      ワ      ハ      は      助詞-係助詞     *       *       *       助詞-係助詞     I
-いい    イー    ヨイ    良い    形容詞-非自立可能       形容詞  連体形-一般     *       形容詞-一般-形容詞      B
+いい    イー    ヨイ    良い    形容詞-非自立可能       形容詞  連体形-一般     *       形容詞-一般      B
 天気    テンキ  テンキ  天気    名詞-普通名詞-一般      *       *       *       名詞-普通名詞-一般      B
-です    デス    デス    です    助動詞  助動詞-デス     終止形-一般     *       助動詞-助動詞-デス      I
+です    デス    デス    です    助動詞  助動詞-デス     終止形-一般     *       助動詞      I
 ね      ネ      ネ      ね      助詞-終助詞     *       *       *       助詞-終助詞     I
 EOS
 ```
@@ -100,9 +158,9 @@ monaka parse {model} 今日はいい天気ですね --output-format mecab --node
 
 今日,名詞,普通名詞,副詞可能,名詞-普通名詞-一般,B
 は,助詞,係助詞,*,助詞-係助詞,I
-いい,形容詞,非自立可能,*,形容詞-一般-形容詞,B
+いい,形容詞,非自立可能,*,形容詞-一般,B
 天気,名詞,普通名詞,一般,名詞-普通名詞-一般,B
-です,助動詞,*,*,助動詞-助動詞-デス,I
+です,助動詞,*,*,助動詞,I
 ね,助詞,終助詞,*,助詞-終助詞,I
 ```
 
@@ -111,8 +169,99 @@ monaka parse {model} 今日はいい天気ですね --output-format mecab --node
 | %b     | Bunsetsu boundary flag |
 | %l     | LUW PoS tag |
 
+### Bunsetsu dependency parsing
+
+Add `--dep-model` to parse Bunsetsu dependencies after LUW and Bunsetsu analysis (requires the `dep` extra: `pip install "monaka[dep]"`).
+The dependency model (about 2GB) is downloaded automatically. Output formats are `jsonl` (default), `cabocha`, `conllu`, `ud` and `excabocha`.
+```sh
+monaka parse {model} 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format cabocha
+
+#! DOCATTR	<sent_id># sent_id = 0</sent_id>
+* 0 2D
+今日	名詞,普通名詞,副詞可能,*,*,*,キョウ,今日,今日,...
+は	助詞,係助詞,*,*,*,*,ハ,は,は,...
+* 1 2D
+いい	形容詞,非自立可能,*,*,形容詞,連体形-一般,ヨイ,良い,いい,...
+* 2 -1D
+天気	名詞,普通名詞,一般,*,*,*,テンキ,天気,天気,...
+です	助動詞,*,*,*,助動詞-デス,終止形-一般,デス,です,です,...
+ね	助詞,終助詞,*,*,*,*,ネ,ね,ね,...
+EOS
+```
+Use `dep_genji_bccwj_attn` for classical Japanese (e.g. `--dic wabun`).
+The published dependency models predict dependency heads only, not relation labels:
+the relation is `root` for the root and `dep` (unspecified dependency in UD) for the others.
+The `conllu` output is converted with [cabocha2ud](https://github.com/udjapanese/cabocha2ud), which assigns UD PoS tags and
+relation labels (`nsubj`, `obj`, `case`, ...) by the BCCWJ rules (`--cabocha2ud-conf` selects others).
+`--ud-unit suw` (default) outputs SUW-based UD and `--ud-unit luw` outputs LUW-based UD.
+cabocha2ud is not on PyPI; on first use Monaka installs it from its GitHub repository with pip (git is required)
+and fetches its conversion rules to `~/.cache/monaka/cabocha2ud`. `monaka download cabocha2ud` does this in advance:
+```sh
+monaka download cabocha2ud   # optional
+monaka parse {model} 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format conllu --ud-unit luw
+```
+`ud` is a simple SUW-based CoNLL-U conversion without cabocha2ud (the head word of each Bunsetsu is chosen from its PoS).
+`monaka predict-dep` parses JSON-L input that is already split into Bunsetsu (see `docs/source/03_predict.rst`).
+
+## Python API (pipeline DSL)
+
+`monaka.dsl` provides a spaCy-like pipeline for SUW (short unit word), LUW (long unit word), Bunsetsu and Bunsetsu dependency analysis.
+
+```python
+import monaka.dsl as monaka
+
+nlp = monaka.load("bccwj_core_bigbird", dic="gendai")   # MeCab + UniDic -> "luw" component
+doc = nlp("今日はいい天気ですね")
+
+for token in doc:                       # SUW
+    print(token.text, token.pos, token.lemma, token.reading)
+for luw in doc.luws:                    # LUW
+    print(luw.text, luw.pos)
+print([b.text for b in doc.bunsetsu])   # Bunsetsu: ['今日は', 'いい', '天気ですね']
+print(doc.to_table())                   # all annotations as a table
+```
+
+Add components to a pipeline (`dependency` and `luw_lemma` require their own trained models, and `dependency` requires the `dep` extra.
+Published dependency models: `dep_bccwj_bert_attn` for modern Japanese, `dep_genji_bccwj_attn` for classical Japanese):
+```python
+nlp = monaka.Pipeline(dic="wabun", device="0")         # UniDic for Heian Japanese, GPU 0
+nlp.add_pipe("luw", model="heian_all_bigbird")          # LUW and Bunsetsu
+nlp.add_pipe("dependency", model="dep_genji_bccwj_attn")  # Bunsetsu dependency
+
+doc = nlp("今は昔竹取の翁といふものありけり")
+for b in doc.bunsetsu:
+    print(b.text, "->", b.head.text if b.head else "ROOT", b.dep)
+```
+
+Process many sentences in batches and write them in any `--output-format`:
+```python
+for doc in nlp.pipe(sentences, batch_size=64):
+    print(doc.format("mecab", node_format="%m\t%l\t%b\n"))
+    # doc.format("conllu"), doc.to_json(), Doc.from_json(...) are also available
+```
+
+Custom components are functions (or `monaka.Component` subclasses) that take and return a `Doc`:
+```python
+@monaka.component("noun_luws")
+def noun_luws(doc):
+    doc.user_data["nouns"] = [l.text for l in doc.luws if l.pos.startswith("名詞")]
+    return doc
+
+nlp.add_pipe("noun_luws", after="luw")
+```
+
+| component | description | main arguments |
+|-----------|-------------|----------------|
+| `luw` | LUW boundary/PoS and Bunsetsu boundary (ensemble of models supported) | `model`, `device`, `batch_size`, `model_dir` |
+| `dependency` | Bunsetsu dependency (place after `luw`) | `model`, `device`, `batch_size`, `left2right` |
+| `luw_lemma` | LUW lemma (place after `luw`) | `model`, `device`, `min_suws` |
+
+Model names are resolved (and downloaded) in the same way as the `monaka` command, and
+`dic_dir` / `model_dir` (or `MONAKA_DIC_DIR` / `MONAKA_MODEL_DIR`) are respected.
+See `docs/source/04_dsl.rst` for details.
+
 ## Server
-You can start parsing server
+You can start parsing server (`--model-dir` and `--dic-dir`, or `MONAKA_MODEL_DIR` and `MONAKA_DIC_DIR`, are also available)
 ```sh
 monaka_server
 
@@ -143,9 +292,110 @@ http://127.0.0.1:5000/model/all_in_one/dic/wabun/parse
 Please see scripts/monaka_client.sh for more detail.
 
 
+## MCP server
+Monaka can also run as an [MCP](https://modelcontextprotocol.io/) server, so that Claude and other MCP clients can call it as tools.
+It requires Python 3.10 or later and the `mcp` extra:
+```sh
+pip install "monaka[mcp,dep]"
+```
+
+| tool | what it does | output |
+|------|--------------|--------|
+| `segment_bunsetsu` | Bunsetsu segmentation | one sentence per line, separated by spaces / JSON |
+| `segment_luw` | LUW segmentation with POS | `LUW/POS` separated by spaces / JSON |
+| `parse` | Bunsetsu dependency parsing | CaboCha format / JSON |
+| `list_dictionaries` | List the period-specific UniDic dictionaries | JSON |
+
+Every analysis tool takes `text`, `dic` (UniDic dictionary name, default `gendai`) and `output_format`.
+Long text is split into sentences on line breaks and `。．！？!?` (not inside brackets such as 「」).
+`parse` needs a dependency model (`--dep-model` or `MONAKA_MCP_DEP_MODEL`).
+
+Use it locally from Claude Code (stdio):
+```sh
+claude mcp add monaka -- monaka_mcp --dep-model dep_bccwj_bert_attn
+```
+
+Or from Claude Desktop (`claude_desktop_config.json`):
+```json
+{
+  "mcpServers": {
+    "monaka": {"command": "monaka_mcp", "args": ["--dep-model", "dep_bccwj_bert_attn"]}
+  }
+}
+```
+
+Serve it over HTTP (Streamable HTTP, endpoint `/mcp`, port from `--port` or `PORT`), e.g. on Cloud Run:
+```sh
+MONAKA_MCP_API_KEYS=<key> monaka_mcp --transport streamable-http --host 0.0.0.0 --dep-model dep_bccwj_bert_attn --preload
+claude mcp add --transport http monaka https://<host>/mcp --header "Authorization: Bearer <key>"
+```
+
+Main settings (environment variables): `MONAKA_MCP_MODEL` (default `bccwj_core_bigbird`), `MONAKA_MCP_DEP_MODEL`,
+`MONAKA_MCP_DEVICE`, `MONAKA_MCP_DICTIONARIES` (allowed dictionaries), `MONAKA_MCP_MAX_CHARS` (5000),
+`MONAKA_MCP_MAX_SENTENCES` (100), `MONAKA_MCP_MAX_SENTENCE_CHARS` (300), `MONAKA_MCP_TIMEOUT` (60 sec) and
+`MONAKA_MCP_API_KEYS` (if set, HTTP requests need `Authorization: Bearer <key>` or `X-API-Key: <key>`).
+See `docs/source/06_mcp.rst` for details.
+
 ## Model download
 
-The author will provide trained model upon a request. Please contact the author.
+Trained models are published at https://github.com/Monaka-AI/datastore .
+List available and installed models:
+```sh
+monaka models
+```
+
+Download a model in advance (models are stored in `<model directory>/<model name>`; the model directory is `~/.cache/monaka` by default and can be changed with `--model-dir` or `MONAKA_MODEL_DIR`):
+```sh
+monaka download bccwj_core_bigbird
+```
+Use `--force` to download a model again.
+You can skip this step: `monaka parse` and `monaka predict` download a model automatically when it is not installed.
+
+Available models:
+| name | description | License |
+|------|-------------|---------|
+| bccwj_core_bigbird | nlp-waseda/bigbird-base-japanese trained on BCCWJ1 core data. Ensemble of the three cross-validation models `bccwj_core_bigbird_cv0`, `_cv1` and `_cv2` (each can also be used alone). BCCWJ2 official model. | Apache License 2.0 |
+| modern_kamrakura_PB_modern_bigbird | nlp-waseda/bigbird-base-japanese trained on CHJ Meiroku-zasshi (Meiji period). Sample release. | Apache License 2.0 |
+| dep_bccwj_bert_attn | Bunsetsu dependency model. cl-tohoku/bert-base-japanese-whole-word-masking trained on UD_Japanese-BCCWJ. Ensemble of three models trained with different random seeds (`sd_0`, `sd_1`, `sd_2`). | CC BY-SA 3.0 |
+| dep_genji_bccwj_attn | Bunsetsu dependency model for classical Japanese. cl-tohoku/bert-base-japanese-whole-word-masking trained on UD data of the Tale of Genji and UD_Japanese-BCCWJ. Ensemble of the three cross-validation models `cv_0`, `cv_1`, `cv_2`. | CC BY-SA 3.0 |
+
+See the datastore repository for the latest list.
+
+### Ensemble
+
+`parse` and `predict` average the outputs of multiple models (ensemble).
+A model whose directory contains several sub-models (e.g. `cv_0`, `cv_1`, ... or `sd_0`, `sd_1`, ...) is ensembled automatically.
+You can also combine models explicitly with a comma-separated list of names or paths:
+```sh
+monaka parse bccwj_core_bigbird_cv0,bccwj_core_bigbird_cv1 今日はいい天気ですね
+monaka predict bccwj_core_bigbird input.jsonl --device 0
+```
+The input of `predict` is a JSON-L file in which each line has a `"sentence"` field.
+
+## Evaluation
+
+Dependency parsing evaluated on the test sets (543 sentences) of [UD_Japanese-GSD](https://github.com/UniversalDependencies/UD_Japanese-GSD) (SUW) and
+[UD_Japanese-GSDLUW](https://github.com/UniversalDependencies/UD_Japanese-GSDLUW) (LUW), with models trained on BCCWJ
+(`bccwj_core_bigbird_cv0` for LUW and Bunsetsu, the `dep_bccwj_bert_attn` ensemble for dependencies, MeCab + UniDic `gendai`).
+The output is converted to UD with cabocha2ud (BCCWJ rules) and scored with the CoNLL 2018 shared task evaluation script (F1).
+"Gold SUW" gives the gold SUW segmentation; "gold SUW+LUW+Bunsetsu" also gives the gold LUW and Bunsetsu boundaries, so only dependencies are predicted.
+
+| Metric | Raw text (SUW) | Raw text (LUW) | Gold SUW (SUW) | Gold SUW (LUW) | Gold SUW+LUW+Bunsetsu (SUW) | Gold SUW+LUW+Bunsetsu (LUW) |
+|---|---|---|---|---|---|---|
+| Words | 98.72 | 98.66 | 100.00 | 98.82 | 100.00 | 100.00 |
+| UPOS | 96.87 | 96.51 | 97.89 | 96.60 | 98.07 | 99.99 |
+| Lemmas | 98.13 | 93.14 | 99.17 | 93.29 | 99.17 | 94.34 |
+| UAS | 92.55 | 92.53 | 94.62 | 92.79 | 95.99 | 96.42 |
+| LAS | 91.50 | 91.36 | 93.48 | 91.58 | 94.94 | 96.23 |
+| CLAS | 87.74 | 86.14 | 90.38 | 86.45 | 91.96 | 91.63 |
+| MLAS | 86.59 | 84.41 | 88.89 | 84.67 | 90.64 | 91.39 |
+| BLEX | 87.22 | 76.56 | 89.46 | 76.80 | 91.04 | 81.36 |
+
+The scripts are in `evaluation/ud_gsd/` (see `docs/source/07_evaluation.rst` for details):
+```sh
+python evaluation/ud_gsd/prepare.py        # fetch the treebanks and the evaluation script
+python evaluation/ud_gsd/evaluate_gsd.py   # parse, convert and score
+```
 
 ## Training monaka model
 

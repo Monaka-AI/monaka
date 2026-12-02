@@ -1,0 +1,3 @@
+# prepare.py で取得するデータと評価スクリプト、evaluate_gsd.py の出力
+data/
+output/

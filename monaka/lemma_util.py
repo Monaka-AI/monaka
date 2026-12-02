@@ -41,7 +41,7 @@ def to_key(obj):
 @app.command()
 def extract_lemma_info(jsonlfile: Path, outfile: Path):
     luws = dict()
-    with open(jsonlfile) as f:
+    with open(jsonlfile, encoding="utf-8") as f:
         for line in f:
             js = json.loads(line)
             l = parse(js)
@@ -54,7 +54,7 @@ def extract_lemma_info(jsonlfile: Path, outfile: Path):
                         continue
                 luws[key] = obj
 
-    with open(outfile, 'w') as f:
+    with open(outfile, 'w', encoding="utf-8") as f:
         json.dump(luws, f, ensure_ascii=False, indent=True)
 
 def parse_bccwj_(path: Path, is_long=False):
@@ -121,7 +121,7 @@ def parse_bccwj_(path: Path, is_long=False):
         fields = ['サブコーパス名', 'サンプルID', '出現形開始位置', '出現形終了位置', '文節', '短長相違フラグ', '固定長フラグ', '可変長フラグ', 
               '語彙素', '語彙素読み', '語種', '品詞', '活用型', '活用形', '語形', '書字形', '書字形出現形', '原文文字列', '発音形出現形', '連番', '文字開始位置', '文字終了位置', '文頭ラベル']
 
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         res = dict()
         reader = csv.reader(f, delimiter='\t')
         buf = list()
@@ -178,7 +178,7 @@ def parse_bccwj(core_suw: Path, core_luw: Path, output: Path):
 
     print(len(res))
 
-    with open(output, 'w') as f:
+    with open(output, 'w', encoding="utf-8") as f:
         json.dump(res, f, indent=True, ensure_ascii=False)
 
 
@@ -190,7 +190,7 @@ def parse_cejc_(cabocha_file: Path):
     res = dict()
     buf = list()
     data = None
-    with open(cabocha_file) as f:
+    with open(cabocha_file, encoding="utf-8") as f:
         for line in f:
             if line.startswith('#') or line.startswith('*'):
                 continue
@@ -254,15 +254,15 @@ def parse_cejc(output: Path, cabocha_files: List[Path]):
     for fname in cabocha_files:
         res.update(parse_cejc_(fname))
 
-    with open(output, 'w') as f:
+    with open(output, 'w', encoding="utf-8") as f:
         json.dump(res, f, indent=True, ensure_ascii=False)
 
 
 @app.command()
 def impute_eval_pred(inputfile: str, predfile:str, outputfile: str):
-    with open(inputfile) as f:
+    with open(inputfile, encoding="utf-8") as f:
         js = json.load(f)
-    with open(predfile) as f:
+    with open(predfile, encoding="utf-8") as f:
         pred = json.load(f)
 
     out = dict()
@@ -272,7 +272,7 @@ def impute_eval_pred(inputfile: str, predfile:str, outputfile: str):
         u['lemma'] = p
         out[k] = u
 
-    with open(outputfile, 'w') as f:
+    with open(outputfile, 'w', encoding="utf-8") as f:
         json.dump(out, f, indent=True, ensure_ascii=False)
 
 

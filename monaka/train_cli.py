@@ -16,29 +16,43 @@ def create_vocab(output_dir: Path, jsonl_files: List[Path]):
     os.makedirs(output_dir, exist_ok=True)
     pos = {"unk": 0, "pad": 1}
     labels = {"unk": 0, "pad": 1}
+    rels = {"unk": 0, "pad": 1}
     for jsonl_file in jsonl_files:
-        with open(jsonl_file) as f:
+        with open(jsonl_file, encoding="utf-8") as f:
             for line in f:
                 js = json.loads(line)
                 for p in js["pos"]:
                     if p not in pos:
                         pos[p] = len(pos)
-                for l in js["labels"]:
+                if "labels" in js:
+                    lab = "labels"
+                else:
+                    lab = "rel"
+                for l in js[lab]:
                     if l not in labels:
                         labels[l] = len(labels)
+                
+                if "dependency" in js:
+                    for dep in js['dependency']:
+                        r = dep["rel"]
+                        if r not in rels:
+                            rels[r] = len(rels)
     
-    with open(os.path.join(output_dir, "pos.json"), "w") as f:
+    with open(os.path.join(output_dir, "pos.json"), "w", encoding="utf-8") as f:
         json.dump(pos, f, indent=True, ensure_ascii=False)
 
-    with open(os.path.join(output_dir, "labels.json"), "w") as f:
+    with open(os.path.join(output_dir, "labels.json"), "w", encoding="utf-8") as f:
         json.dump(labels, f, indent=True, ensure_ascii=False)
+
+    with open(os.path.join(output_dir, "rels.json"), "w", encoding="utf-8") as f:
+        json.dump(rels, f, indent=True, ensure_ascii=False)
 
 
 @app.command()
 def train(config_file: str, output_dir: str, device: str="cpu", local_rank: int=-1, trainer_name: str="segmentation",
           train_files: Optional[List[Path]]=None, dev_files: Optional[List[Path]]=None, test_files: Optional[List[Path]]=None,
           vocab_dir: Optional[str]=None):
-    with open(config_file) as f:
+    with open(config_file, encoding="utf-8") as f:
         config = json.load(f)
 
     if vocab_dir is not None:
@@ -62,7 +76,7 @@ def train(config_file: str, output_dir: str, device: str="cpu", local_rank: int=
             config["test_files"].extend(glob.glob(str(fname)))
 
     os.makedirs(output_dir, exist_ok=True)
-    with open(os.path.join(output_dir, "config.json"), "w") as f:
+    with open(os.path.join(output_dir, "config.json"), "w", encoding="utf-8") as f:
         json.dump(config, f, indent=True, ensure_ascii=False)
 
     trainer = Trainer.by_name(trainer_name)(output_dir=output_dir, **config)
@@ -71,7 +85,7 @@ def train(config_file: str, output_dir: str, device: str="cpu", local_rank: int=
 
 @app.command()
 def train_cv(config_file: str, output_dir: str, data_dir: Path ='', device: str="cpu", local_rank: int=-1, trainer_name: str="segmentation"):
-    with open(config_file) as f:
+    with open(config_file, encoding="utf-8") as f:
         config = json.load(f)
 
     if data_dir.exists() and data_dir.is_dir():
@@ -92,10 +106,11 @@ def train_cv(config_file: str, output_dir: str, data_dir: Path ='', device: str=
 
         cvdir = os.path.join(output_dir, f"cv_{i}")
         os.makedirs(cvdir, exist_ok=True)
-        with open(os.path.join(cvdir, "config.json"), "w") as f:
+        with open(os.path.join(cvdir, "config.json"), "w", encoding="utf-8") as f:
             json.dump(config, f, indent=True, ensure_ascii=False)
 
         del trainer
+        print(config)
         trainer = Trainer.by_name(trainer_name)(output_dir=cvdir, **config)
         trainer.train(device, local_rank)
 
@@ -112,7 +127,7 @@ def create_split(output_dir: Path, jsonl_files: List[Path], dev_ratio: float=0.0
         tests = list()
 
         for fname in jsonl_files:
-                with open(fname) as f:
+                with open(fname, encoding="utf-8") as f:
                     lines = [line for line in f if line]
                 n_lines = [l for l in lines if l not in used]
                 u_lines = [l for l in lines if l in used]
@@ -128,15 +143,15 @@ def create_split(output_dir: Path, jsonl_files: List[Path], dev_ratio: float=0.0
         used.extend(tests)
 
 
-        with open(os.path.join(output_dir, f"train.{k}.jsonl"), "w") as f:
+        with open(os.path.join(output_dir, f"train.{k}.jsonl"), "w", encoding="utf-8") as f:
             for line in trains:
                 f.write(line)
         
-        with open(os.path.join(output_dir, f"dev.{k}.jsonl"), "w") as f:
+        with open(os.path.join(output_dir, f"dev.{k}.jsonl"), "w", encoding="utf-8") as f:
             for line in devs:
                 f.write(line)
 
-        with open(os.path.join(output_dir, f"test.{k}.jsonl"), "w") as f:
+        with open(os.path.join(output_dir, f"test.{k}.jsonl"), "w", encoding="utf-8") as f:
             for line in tests:
                 f.write(line)
 
@@ -147,7 +162,7 @@ def create_lemma_split(output_dir: Path, json_files: List[Path], dev_ratio: floa
     data = dict()
 
     for fname in json_files:
-        with open(fname) as f:
+        with open(fname, encoding="utf-8") as f:
             js = json.load(f)
         for key, v in js.items():
             if len(v['suw']) < suw_length:
@@ -184,13 +199,13 @@ def create_lemma_split(output_dir: Path, json_files: List[Path], dev_ratio: floa
         used.extend(tests)
 
 
-        with open(os.path.join(output_dir, f"train.{k}.json"), "w") as f:
+        with open(os.path.join(output_dir, f"train.{k}.json"), "w", encoding="utf-8") as f:
             json.dump({v["input"]:v for v in trains}, f, ensure_ascii=False, indent=True)
         
-        with open(os.path.join(output_dir, f"dev.{k}.json"), "w") as f:
+        with open(os.path.join(output_dir, f"dev.{k}.json"), "w", encoding="utf-8") as f:
             json.dump({v["input"]:v for v in devs}, f, ensure_ascii=False, indent=True)
 
-        with open(os.path.join(output_dir, f"test.{k}.json"), "w") as f:
+        with open(os.path.join(output_dir, f"test.{k}.json"), "w", encoding="utf-8") as f:
             json.dump({v["input"]:v for v in tests}, f, ensure_ascii=False, indent=True)
 
 
@@ -210,7 +225,7 @@ def udlabeling(token, method: str):
 
 @app.command()
 def ud2jsonl(conllufile: Path, output_file: Path, labeling: str="luw-bunsetsu"):
-    with open(conllufile) as f, open(output_file, "w") as w:
+    with open(conllufile, encoding="utf-8") as f, open(output_file, "w", encoding="utf-8") as w:
         for sent in conllu.parse_incr(f):
             res = {
                 "sentence": sent.metadata["text"],
