@@ -574,10 +574,19 @@ class ExCabochaDepEncoder(DepEncoder):
         labels = original.get('luw') or original['pos']
         lemmas = original.get('luw_lemma')
         res: List[Optional[List[str]]] = [None] * len(tokens)
-        starts = [i for i, l in enumerate(labels) if i == 0 or '*' not in l]
+        # 長単位は文節をまたがないので、文節の先頭は長単位の先頭にもする。また、空白は 1 つの長単位にする
+        # (そうしないと cabocha2ud が長単位の出現形を重複させたり落としたりして、文の文字列が変わってしまう)
+        bids = original.get('bid')
+        space = [t.strip() == '' for t in tokens]
+        starts = [i for i, l in enumerate(labels)
+                  if i == 0 or '*' not in l or space[i] or space[i - 1]
+                  or (bids is not None and bids[i] != bids[i - 1])]
+        luw_starts = {i for i, l in enumerate(labels) if i == 0 or '*' not in l}
         for k, s in enumerate(starts):
             e = starts[k + 1] if k + 1 < len(starts) else len(tokens)
-            pos = [p for p in labels[s].split('-') if p][:4]
+            # 文節境界で分けた長単位の後ろ側は、先頭の短単位の品詞を長単位品詞とする
+            label = labels[s] if s in luw_starts else original['pos'][s]
+            pos = [p for p in label.split('-') if p][:4]
             pos += ['*'] * (4 - len(pos))
             last = feats[e - 1]
             ctype, cform = '', ''
@@ -585,8 +594,10 @@ class ExCabochaDepEncoder(DepEncoder):
                 ctype = last[4] if last[4] != '*' else ''
                 cform = last[5] if last[5] != '*' else ''
             reading = ''.join(f[6] for f in feats[s:e] if len(f) > 6 and f[6] != '*')
-            if lemmas is not None and k < len(lemmas) and lemmas[k] not in ('', '_', None):
-                lemma = lemmas[k]
+            li = sum(1 for i in luw_starts if i <= s) - 1 # 元の長単位の番号
+            whole = s in luw_starts and (e == len(tokens) or e in luw_starts) # 文節境界で分けていない
+            if whole and lemmas is not None and li < len(lemmas) and lemmas[li] not in ('', '_', None):
+                lemma = lemmas[li]
             elif e - s == 1 and len(last) > 7 and last[7] != '*':
                 lemma = last[7] # 短単位 1 つの長単位は短単位の語彙素
             else:
@@ -713,7 +724,9 @@ class Cabocha2UDDepEncoder(DepEncoder):
             dst = os.path.join(tmp, "output.conllu")
             with open(src, "w", encoding="utf-8") as f:
                 for i, o in enumerate(originals):
-                    f.write(self.excabocha.encode(o, doc_index=i) + "\n")
+                    # cabocha2ud は sent_id ごとの手修正 (patch_fix) をコーパスの正解データ用に持っているので、
+                    # 解析結果に当たらないよう内部の番号で変換し、あとで元の sent_id に戻す
+                    f.write(self.excabocha.encode(dict(o, sent_id=f"monaka-{i}"), doc_index=i) + "\n")
             env = dict(os.environ, PYTHONUTF8="1")
             proc = subprocess.run([sys.executable, "-m", "cabocha2ud", src, "-c", self.conf, "-w", dst],
                                   cwd=self.cabocha2ud_dir, env=env, capture_output=True, text=True,
@@ -724,9 +737,10 @@ class Cabocha2UDDepEncoder(DepEncoder):
                 blocks = [b.strip("\n") for b in f.read().split("\n\n") if b.strip()]
         converted: Dict[str, str] = dict()
         for b in blocks:
-            m = re.search(r"^# sent_id = (.*)$", b, flags=re.MULTILINE)
+            m = re.search(r"^# sent_id = monaka-(\d+)$", b, flags=re.MULTILINE)
             if m is not None:
-                converted[m.group(1).strip()] = b
+                k = int(m.group(1))
+                converted[sent_ids[k]] = b[:m.start()] + f"# sent_id = {sent_ids[k]}" + b[m.end():]
         return [converted.get(s) for s in sent_ids]
 
 

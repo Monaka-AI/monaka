@@ -397,6 +397,26 @@ python evaluation/ud_gsd/prepare.py        # fetch the treebanks and the evaluat
 python evaluation/ud_gsd/evaluate_gsd.py   # parse, convert and score
 ```
 
+The same evaluation on the test sets (7,881 sentences) of [UD_Japanese-BCCWJ](https://github.com/UniversalDependencies/UD_Japanese-BCCWJ) and
+[UD_Japanese-BCCWJLUW](https://github.com/UniversalDependencies/UD_Japanese-BCCWJLUW) 2.10 (the same domain as the training data):
+
+| Metric | Raw text (SUW) | Raw text (LUW) | Gold SUW (SUW) | Gold SUW (LUW) | Gold SUW+LUW+Bunsetsu (SUW) | Gold SUW+LUW+Bunsetsu (LUW) |
+|---|---|---|---|---|---|---|
+| Words | 99.41 | 99.22 | 100.00 | 99.47 | 100.00 | 100.00 |
+| UPOS | 98.76 | 98.64 | 99.08 | 98.73 | 99.16 | 100.00 |
+| Lemmas | 97.49 | 92.69 | 97.13 | 92.99 | 97.13 | 93.34 |
+| UAS | 95.38 | 94.31 | 95.71 | 94.31 | 96.98 | 96.29 |
+| LAS | 93.84 | 92.36 | 94.04 | 92.36 | 95.40 | 94.66 |
+| CLAS | 90.32 | 86.27 | 90.45 | 86.19 | 92.25 | 89.27 |
+| MLAS | 89.44 | 85.28 | 89.37 | 85.15 | 91.23 | 88.83 |
+| BLEX | 87.55 | 75.55 | 86.33 | 75.55 | 87.91 | 78.05 |
+
+The LUW and Bunsetsu model was trained on the BCCWJ core data, which may include these test sentences.
+The BCCWJ treebanks with surface forms require a BCCWJ license, so the script takes a local copy:
+```sh
+python evaluation/ud_bccwj/evaluate_bccwj.py --data-dir /path/to/UD_Japanese-BCCWJ_and_BCCWJLUW
+```
+
 ## Training monaka model
 
 ### LUW and Bunsetsu tokenizer/chunker
