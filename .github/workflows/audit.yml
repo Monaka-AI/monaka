@@ -76,22 +76,6 @@ jobs:
           cat resolved.txt
 
       - name: Run pip-audit
-        # 一時的に除外している脆弱性 (transformers):
-        # pyproject.toml で transformers<5 に制限しているため、5.x でしか修正されない以下は解消できない。
-        # いずれも信頼できないモデル/設定 (Hub リポジトリ等) を読み込んだ場合に問題になるもの。
-        # transformers 5 系へ移行したらこの一覧を削除すること。
-        #   PYSEC-2025-217  (CVE-2025-14929) X-CLIP チェックポイント変換での任意コード実行 (修正版なし)
-        #   PYSEC-2026-2288 (CVE-2026-1839)  Trainer._load_rng_state の torch.load (torch>=2.6 では影響なし)
-        #   PYSEC-2026-2289 (CVE-2026-4372)  config.json の _attn_implementation_internal による任意コード実行
-        #   PYSEC-2026-2290 (CVE-2026-5241)  LightGlue 読み込みでの trust_remote_code 迂回
-        #   PYSEC-2026-3929 (CVE-2026-9856)  save_pretrained の chat_template によるパストラバーサル
-        #   PYSEC-2026-4174 (CVE-2026-80047) load_custom_generate のリモートコード書き込み
         run: >-
           python -m pip_audit --requirement resolved.txt --no-deps --disable-pip
           --progress-spinner off --desc
-          --ignore-vuln PYSEC-2025-217
-          --ignore-vuln PYSEC-2026-2288
-          --ignore-vuln PYSEC-2026-2289
-          --ignore-vuln PYSEC-2026-2290
-          --ignore-vuln PYSEC-2026-3929
-          --ignore-vuln PYSEC-2026-4174

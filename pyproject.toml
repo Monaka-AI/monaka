@@ -9,7 +9,7 @@ description = "A Japanese parser (including support for historical Japanese)"
 readme = "README.md"
 license = "BSD-3-Clause"
 license-files = ["LICENSE"]
-requires-python = ">=3.10"
+requires-python = ">=3.11"  # Python 3.10 は 2026-10 にサポート終了 (EOL)
 authors = [{ name = "Hiroaki Ozaki (Monaka.AI)" }]
 keywords = ["Japanese", "NLP", "parser", "long unit word", "bunsetsu", "dependency parsing", "historical Japanese"]
 classifiers = [
@@ -22,8 +22,8 @@ classifiers = [
 dependencies = [
     "numpy>=1.24,<3",  # 1.x 系と 2.x 系の両方に対応
     "protobuf",
-    "torch>=2.10.0",  # CVE-2025-32434, CVE-2026-24747 (torch.load の任意コード実行) 対策
-    "transformers>=4.41,<6",  # 4.x (4.41 以降、eval_strategy のため) と 5.x の両方に対応
+    "torch>=2.13.0",  # CVE-2025-32434, CVE-2026-24747 (torch.load), CVE-2026-4538 (2.11.0 で修正), CVE-2025-3000 (2.13.0 で修正) 対策
+    "transformers>=5.10.0,<6",  # 5.10.0 未満は細工されたモデル・設定の読み込みでの任意コード実行など (CVE-2026-4372, CVE-2026-9856 ほか) があるため
     "registrable",
     "fugashi",
     "ipadic",

@@ -5,7 +5,7 @@ Documentation (Japanese): https://monaka-ai.github.io/monaka/
 
 ## Installation
 
-Monaka requires Python 3.10 or later.
+Monaka requires Python 3.11 or later.
 
 If you use a GPU, install [PyTorch](https://pytorch.org/get-started/locally/) for your environment (CUDA version) first.
 Otherwise the default `torch` package is installed automatically.
@@ -24,7 +24,7 @@ Optional features are installed with extras:
 | extra | for |
 |-------|-----|
 | `dep` | Bunsetsu dependency parsing (`ufal.chu_liu_edmonds`) |
-| `mcp` | MCP server `monaka_mcp` (Python 3.10+) |
+| `mcp` | MCP server `monaka_mcp` (Python 3.11+) |
 | `train` | training models with `monaka_train` |
 | `doc` | building the documentation |
 
@@ -294,7 +294,7 @@ Please see scripts/monaka_client.sh for more detail.
 
 ## MCP server
 Monaka can also run as an [MCP](https://modelcontextprotocol.io/) server, so that Claude and other MCP clients can call it as tools.
-It requires Python 3.10 or later and the `mcp` extra:
+It requires Python 3.11 or later and the `mcp` extra:
 ```sh
 pip install "monaka[mcp,dep]"
 ```

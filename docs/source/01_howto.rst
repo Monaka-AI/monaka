@@ -6,7 +6,7 @@
 
 Monakaは PyPI で公開しており、pip でインストールできます。
 最新の開発版を使う場合は、git リポジトリからpipインストールするか、クローンなどでローカルにおいたMonaka環境にPYTHONPATHを設定します。
-Python 3.10 以上が必要です。
+Python 3.11 以上が必要です。
 
 GPU を使う場合は、先に `PyTorch の公式手順 <https://pytorch.org/get-started/locally/>`_ に従って、
 環境(CUDA のバージョンなど)に合った torch をインストールしてください。
