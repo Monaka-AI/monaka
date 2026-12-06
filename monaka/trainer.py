@@ -5,7 +5,6 @@ import os
 import json
 import logging
 import datetime
-import dataclasses
 
 import torch
 import tqdm
@@ -894,12 +893,8 @@ class LemmaDeocderTrainer(Trainer):
         logger = get_logger(f"monaka.trainer.lemma.{output_dir.replace('/', '.')}")
         init_logger(logger, handlers=[logging.StreamHandler(), logging.FileHandler(f"{output_dir}/train.lemma.log", 'w')], verbose=verbose)
         self.output_dir = output_dir
-        logging_options = {}
-        if "logging_dir" in {f.name for f in dataclasses.fields(Seq2SeqTrainingArguments)}:
-            logging_options["logging_dir"] = output_dir
-        else:
-            # transformers 5 系では logging_dir が削除され、TensorBoard の出力先は環境変数で指定する
-            os.environ.setdefault("TENSORBOARD_LOGGING_DIR", output_dir)
+        # transformers 5 系では logging_dir が削除され、TensorBoard の出力先は環境変数で指定する
+        os.environ.setdefault("TENSORBOARD_LOGGING_DIR", output_dir)
         self.training_config = Seq2SeqTrainingArguments(
             output_dir = output_dir,
             num_train_epochs = epochs, 
@@ -916,7 +911,6 @@ class LemmaDeocderTrainer(Trainer):
             predict_with_generate=True,
             do_eval = True,
             report_to="tensorboard",  # transformers 5 系で既定が "all" から "none" に変わったため明示する
-            **logging_options
         )
         logger.info(train_files)
         logger.info(dev_files)

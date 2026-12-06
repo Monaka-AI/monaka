@@ -16,7 +16,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 # CPU 版 torch (CUDA 版より 2GB 以上小さい)。ONNX モデルでも前処理などで torch を読み込む
-RUN pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.10.0"
+RUN pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.13.0"
 
 COPY pyproject.toml README.md LICENSE ./
 COPY monaka ./monaka

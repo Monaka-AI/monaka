@@ -8,7 +8,7 @@ MCP サーバー (monaka_mcp)
 インストール
 =============
 
-Python 3.10 以上が必要です。 ``mcp`` extra を付けてインストールします
+Python 3.11 以上が必要です。 ``mcp`` extra を付けてインストールします
 (``parse`` ツールを使う場合は ``dep`` も必要です)。
 
 .. code-block:: sh

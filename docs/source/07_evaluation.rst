@@ -152,3 +152,115 @@ UniDic の素性を文脈の中で付けます。品詞も正解の XPOS では�
 
 解析結果 (``pred_<設定>_<単位>.conllu``) と評価結果 (``results.json`` 、 ``results.md``) は
 ``evaluation/ud_gsd/output/`` に出力されます。CPU では 1 つの設定に 4 分ほどかかります。
+
+.. _evaluation-ud-bccwj:
+
+UD_Japanese-BCCWJ による係り受け解析の評価
+==========================================
+
+`UD_Japanese-BCCWJ <https://github.com/UniversalDependencies/UD_Japanese-BCCWJ>`_ (短単位) と、
+同じ文を長単位で区切った `UD_Japanese-BCCWJLUW <https://github.com/UniversalDependencies/UD_Japanese-BCCWJLUW>`_ の
+2.10 版 (UD_Japanese-BCCWJ-2.10-20220822) のテストセット (7,881 文) で、GSD と同じ方法で評価しました。
+モデルの学習と同じ BCCWJ の文に適用した結果です。
+
+評価の条件と 3 つの設定は :ref:`evaluation-ud-gsd` と同じです。正解の長単位・文節の境界は、BCCWJ の MISC 列の
+``LUWBILabel`` 、 ``LUWPOS`` 、 ``BunsetuBILabel`` から与えます。
+
+結果
+----
+
+.. list-table::
+   :header-rows: 1
+
+   * - 指標
+     - 生テキスト (suw)
+     - 生テキスト (luw)
+     - 正解の短単位 (suw)
+     - 正解の短単位 (luw)
+     - 正解の短単位・長単位・文節 (suw)
+     - 正解の短単位・長単位・文節 (luw)
+   * - Words
+     - 99.41
+     - 99.22
+     - 100.00
+     - 99.47
+     - 100.00
+     - 100.00
+   * - UPOS
+     - 98.76
+     - 98.64
+     - 99.08
+     - 98.73
+     - 99.16
+     - 100.00
+   * - Lemmas
+     - 97.49
+     - 92.69
+     - 97.13
+     - 92.99
+     - 97.13
+     - 93.34
+   * - UAS
+     - 95.38
+     - 94.31
+     - 95.71
+     - 94.31
+     - 96.98
+     - 96.29
+   * - LAS
+     - 93.84
+     - 92.36
+     - 94.04
+     - 92.36
+     - 95.40
+     - 94.66
+   * - CLAS
+     - 90.32
+     - 86.27
+     - 90.45
+     - 86.19
+     - 92.25
+     - 89.27
+   * - MLAS
+     - 89.44
+     - 85.28
+     - 89.37
+     - 85.15
+     - 91.23
+     - 88.83
+   * - BLEX
+     - 87.55
+     - 75.55
+     - 86.33
+     - 75.55
+     - 87.91
+     - 78.05
+
+* 生テキストからの短単位の LAS は 93.84 で、GSD (91.50) より 2 ポイントほど高くなります。
+  主な違いは短単位の分割と品詞で (Words 99.41 、 UPOS 98.76)、BCCWJ では MeCab + UniDic の短単位解析がほぼ正確です。
+  そのため、正解の短単位を与えても LAS は 0.2 ポイントしか上がりません。
+* 長単位・文節の境界を与えると、短単位の LAS はさらに 1.4 ポイント上がります。
+* 長単位・文節解析モデル ``bccwj_core_bigbird`` は BCCWJ のコアデータで学習しているため、
+  このテストセットの文を学習に含んでいる可能性があります。長単位・文節に関わる値は高めに出ている可能性があります。
+  係り受け解析モデル ``dep_bccwj_bert_attn`` は UD_Japanese-BCCWJ の学習データ (train) で学習しており、
+  テストセットは学習に使っていません。
+
+評価の再現
+----------
+
+UD_Japanese-BCCWJ と UD_Japanese-BCCWJLUW は、表層形 (出現形) を含むデータを得るのに
+BCCWJ の利用申請が必要なため、評価スクリプトでは取得しません。
+入手したデータ (``ja_bccwj-ud-test.conllu`` と ``ja_bccwjluw-ud-test.conllu`` を含むフォルダ) を
+``--data-dir`` で指定します (フォルダの中を再帰的に探します)。評価スクリプト ``conll18_ud_eval.py`` は
+GSD の評価と共通で、なければ ``evaluation/ud_gsd/data/`` に取得します。
+
+.. code-block:: sh
+
+    pip install "monaka[dep]"
+    python evaluation/ud_bccwj/evaluate_bccwj.py --data-dir /path/to/data            # 上の表の条件
+    python evaluation/ud_bccwj/evaluate_bccwj.py --data-dir /path/to/data --device mps --reuse-docs
+
+解析結果 (``pred_<設定>_<単位>.conllu``) 、評価結果 (``results.json`` 、 ``results.md``) と、
+解析した文書 (``docs_<設定>.pkl``) は ``evaluation/ud_bccwj/output/`` に出力されます。
+``--reuse-docs`` を付けると、保存した文書があれば解析し直さずに UD への変換と評価だけを行います。
+文数が多いため、Apple M2 の GPU (``--device mps``) で 1 つの設定に 40 分から 1 時間ほどかかります。
