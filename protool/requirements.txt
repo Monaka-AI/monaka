@@ -1,0 +1,6 @@
+# protool (長単位解析 UI) で monaka 本体に加えて必要なもの
+# monaka 本体はリポジトリのルートで `pip install -e .` などでインストールしておく
+streamlit>=1.40
+pandas>=2.0
+openpyxl>=3.1
+tomli>=2.0; python_version < "3.11"
