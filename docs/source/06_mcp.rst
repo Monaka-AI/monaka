@@ -41,7 +41,7 @@ Python 3.11 以上が必要です。 ``mcp`` extra を付けてインストー�
      - ``text`` (「長単位/品詞」の空白区切り) / ``json``
    * - ``parse``
      - 文節係り受け解析
-     - ``cabocha`` (CaboCha 形式) / ``json``
+     - ``cabocha`` (CaboCha 形式) / ``json`` / ``conllu`` (UD 形式)
    * - ``list_dictionaries``
      - 時代別辞書 (UniDic) の一覧
      - JSON
@@ -59,6 +59,8 @@ Python 3.11 以上が必要です。 ``mcp`` extra を付けてインストー�
     辞書名のみ指定でき、フォルダへのパスは指定できない。
 ``output_format``
     出力形式 (上の表を参照)。
+``unit``
+    ``parse`` の ``conllu`` の語の単位 (``parse`` のみ)。 ``suw`` (短単位、既定) か ``luw`` (長単位)。
 
 出力例
 -------
@@ -99,6 +101,30 @@ Python 3.11 以上が必要です。 ``mcp`` extra を付けてインストー�
 ``head`` は係り先の文節番号 (根は ``-1``)、 ``dep`` は係り受け関係のラベル (根は ``root``) です。
 公開している係り受け解析モデル (``dep_bccwj_bert_attn`` など) は係り受け関係のラベルを推定しないため、
 根以外の ``dep`` は ``dep`` になります。
+
+``parse`` の ``conllu`` は、係り受け解析の結果を
+`cabocha2ud <https://github.com/udjapanese/cabocha2ud>`_ で Universal Dependencies (UD) の
+CoNLL-U 形式に変換して返します (BCCWJ の変換規則。 ``monaka parse --output-format conllu`` と同じ変換です)。
+UPOS、UD の依存関係ラベル、語単位の主辞が付き、文の区切りは空行、 ``sent_id`` は 1 からの通し番号です。
+``unit`` に ``luw`` を指定すると長単位を単位とする UD を返します。
+cabocha2ud が変換できなかった文は、 ``# text`` と ``# error`` のコメント行だけになります。
+
+.. code-block:: text
+
+    # sent_id = 1
+    # text = 今日はいい天気ですね。
+    1	今日	今日	NOUN	名詞-普通名詞-副詞可能	_	4	nsubj	_	BunsetuBILabel=B|...
+    2	は	は	ADP	助詞-係助詞	_	1	case	_	BunsetuBILabel=I|...
+    3	いい	良い	ADJ	形容詞-非自立可能-形容詞	_	4	acl	_	BunsetuBILabel=B|...
+    4	天気	天気	NOUN	名詞-普通名詞-一般	_	0	root	_	BunsetuBILabel=B|...
+    5	です	です	AUX	助動詞-助動詞-デス	_	4	cop	_	BunsetuBILabel=I|...
+    6	ね	ね	PART	助詞-終助詞	_	4	mark	_	BunsetuBILabel=I|...
+    7	。	。	PUNCT	補助記号-句点	_	4	punct	_	BunsetuBILabel=I|...
+
+``conllu`` は、サーバーに cabocha2ud が用意されている場合だけ使えます
+(``monaka download cabocha2ud`` で取得。置き場は ``MONAKA_CABOCHA2UD_DIR``)。
+サーバーは実行中に cabocha2ud をインストールしないため、用意されていなければエラーを返します。
+変換は呼び出しごとに cabocha2ud を 1 回実行するので、呼び出し 1 回あたり 0.5 秒ほど余計にかかります。
 
 .. note::
 
@@ -328,6 +354,8 @@ HTTP で公開する場合は、回数制限がかかります (``streamable-htt
        ``X-Forwarded-For`` を付けるプロキシを何段経由するかに合わせる
    * - ``MONAKA_MODEL_DIR`` / ``MONAKA_DIC_DIR``
      - モデル置き場・辞書置き場 (monaka 共通)
+   * - ``MONAKA_CABOCHA2UD_DIR``
+     - ``parse`` の ``conllu`` に使う cabocha2ud の置き場 (monaka 共通。既定: ``~/.cache/monaka/cabocha2ud``)
 
 モデルと辞書は、最初の解析のときに読み込みます (``--preload`` を付けた場合は起動時)。
 解析は1件ずつ順番に処理します。タイムアウトした場合はクライアントにエラーを返しますが、

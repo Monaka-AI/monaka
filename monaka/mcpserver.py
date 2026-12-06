@@ -8,7 +8,7 @@ Claude などの MCP クライアントから、Monaka の文節区切り・長�
 
 * ``segment_bunsetsu``: 文節区切り (空白区切り / JSON)
 * ``segment_luw``: 長単位語区切り＋品詞 (空白区切り / JSON)
-* ``parse``: 文節係り受け解析 (CaboCha 形式 / JSON)
+* ``parse``: 文節係り受け解析 (CaboCha 形式 / JSON / UD 形式 (CoNLL-U))
 * ``list_dictionaries``: 時代別辞書 (UniDic) の一覧 (JSON)
 * ``get_usage``: 呼び出した利用者の今月の利用文数と残り文数 (JSON。利用量を計測している場合)
 
@@ -54,6 +54,9 @@ Claude などの MCP クライアントから、Monaka の文節区切り・長�
 * ``MONAKA_MCP_FIRESTORE_PROJECT`` / ``MONAKA_MCP_FIRESTORE_DATABASE`` / ``MONAKA_MCP_FIRESTORE_PREFIX``:
   Firestore のプロジェクト・データベース・コレクション名の接頭辞 (既定: 実行環境の既定 / ``(default)`` / ``mcp_``)
 * ``MONAKA_MODEL_DIR`` / ``MONAKA_DIC_DIR``: モデル・辞書置き場 (monaka 共通)
+* ``MONAKA_CABOCHA2UD_DIR``: UD 形式への変換に使う cabocha2ud の置き場 (monaka 共通)。
+  parse の UD 形式 (``output_format="conllu"``) は、cabocha2ud が用意されている場合だけ使える
+  (``monaka download cabocha2ud``)。サーバーは cabocha2ud を自動でインストールしない
 
 API キーか OAuth のどちらかを設定すると、HTTP での呼び出しに認証が必要になる (両方の併用も可)。
 OAuth を設定すると、MCP の認可仕様に沿って ``/.well-known/oauth-protected-resource`` で
@@ -418,8 +421,13 @@ def record_usage(tool: str, n_sentences: int, principal: Optional["Principal"] =
         logger.exception("failed to record usage: user=%s tool=%s sentences=%d", user, tool, n_sentences)
 
 
-async def _run(tool: str, text: str, dic: str, dependency: bool = False) -> List[Any]:
-    """入力を検証し、残り文数を確認して解析する。クライアントに見せるエラーは ToolError にする"""
+async def _run(tool: str, text: str, dic: str, dependency: bool = False,
+               post: Optional[Callable[[List[Any]], Any]] = None) -> Any:
+    """入力を検証し、残り文数を確認して解析する。クライアントに見せるエラーは ToolError にする
+
+    post を指定すると、解析結果 (Doc のリスト) を post で変換したものを返す (UD 形式への変換など)。
+    post もタイムアウトの対象で、post まで成功した場合だけ利用量を記録する。
+    """
     principal = current_principal()
     try:
         _check_dictionary(dic)
@@ -429,6 +437,8 @@ async def _run(tool: str, text: str, dic: str, dependency: bool = False) -> List
         await anyio.to_thread.run_sync(check_quota, len(sentences), principal)
         with anyio.fail_after(settings.timeout):
             docs = await anyio.to_thread.run_sync(engine.analyze, sentences, dic, dependency)
+            if post is not None:
+                docs = await anyio.to_thread.run_sync(post, docs)
     except TimeoutError:
         raise ToolError(f"analysis timed out ({settings.timeout:g} sec). try shorter text")
     except (ValueError, RuntimeError, FileNotFoundError, mcp_usage.QuotaExceeded, mcp_usage.UsageUnavailable) as e:
@@ -469,6 +479,42 @@ def to_cabocha(doc) -> str:
     return "\n".join(out)
 
 
+UnitParam = Literal["suw", "luw"]
+
+
+def cabocha2ud_dir() -> str:
+    """UD 形式への変換に使う cabocha2ud の置き場を返す (用意されていなければ RuntimeError)
+
+    サーバーの実行中に pip でインストールしないよう、自動インストールはしない。
+    """
+    from monaka.ud_util import ensure_cabocha2ud
+    try:
+        return ensure_cabocha2ud(auto_install=False)
+    except FileNotFoundError:
+        raise RuntimeError("UD (conllu) output is not enabled on this server")
+
+
+def to_conllu(docs: Sequence[Any], unit: str = "suw") -> str:
+    """係り受け解析済みの Doc を、cabocha2ud でまとめて UD 形式 (CoNLL-U) にする
+
+    unit は語の単位 ("suw" は短単位、"luw" は長単位)。sent_id は 1 からの通し番号。
+    cabocha2ud が変換できなかった文は、トークンを含まないコメント行 (``# text`` と ``# error``) だけにする。
+    """
+    from monaka import dsl
+    base = cabocha2ud_dir()
+    try:
+        outs = dsl.to_conllu(docs, unit=unit, cabocha2ud_dir=base, sent_ids=list(range(1, len(docs) + 1)))
+    except RuntimeError:
+        logger.exception("UD conversion (cabocha2ud) failed")
+        raise RuntimeError("UD conversion failed")
+    blocks = list()
+    for i, (d, o) in enumerate(zip(docs, outs), start=1):
+        if o is None:
+            o = f"# sent_id = {i}\n# text = {d.text}\n# error = could not convert this sentence to UD"
+        blocks.append(o.strip("\n") + "\n")
+    return "\n".join(blocks)
+
+
 # ---------------------------------------------------------------------------
 # MCP サーバー
 # ---------------------------------------------------------------------------
@@ -478,7 +524,7 @@ mcp = _MCPServer(
     instructions=(
         "Monaka は現代語から古典語まで対応した日本語解析器です。"
         "文節区切り (segment_bunsetsu)、長単位語区切りと品詞 (segment_luw)、"
-        "文節係り受け解析 (parse、CaboCha 形式) ができます。"
+        "文節係り受け解析 (parse。CaboCha 形式、JSON、UD の CoNLL-U 形式) ができます。"
         "古典語などを解析する場合は list_dictionaries で時代別辞書を確認し、dic に辞書名を指定してください。"
         "長いテキストは改行と「。！？」で文に分割して解析します。"
     ),
@@ -529,7 +575,8 @@ async def segment_luw(text: str, dic: DicParam = "gendai", output_format: Format
 
 
 @mcp.tool()
-async def parse(text: str, dic: DicParam = "gendai", output_format: Literal["cabocha", "json"] = "cabocha") -> str:
+async def parse(text: str, dic: DicParam = "gendai",
+                output_format: Literal["cabocha", "json", "conllu"] = "cabocha", unit: UnitParam = "suw") -> str:
     """日本語テキストの文節係り受け解析を行う
 
     Args:
@@ -537,8 +584,13 @@ async def parse(text: str, dic: DicParam = "gendai", output_format: Literal["cab
         dic: UniDic 辞書名 (時代別。list_dictionaries で一覧を取得できる)。既定は現代語の "gendai"
         output_format: "cabocha" は CaboCha 形式 (文節行「* 文節番号 係り先D 主辞/機能語」、
             形態素行「表層形<TAB>UniDic 素性」、文末に EOS。根の係り先は -1)。
-            "json" は文ごとの文節 (id, text, head, dep, luw) のリスト
+            "json" は文ごとの文節 (id, text, head, dep, luw) のリスト。
+            "conllu" は Universal Dependencies (UD) の CoNLL-U 形式 (cabocha2ud で BCCWJ の規則により変換。
+            UPOS、UD の依存関係ラベル、主辞は語単位。文の区切りは空行)
+        unit: "conllu" の語の単位。"suw" (短単位、既定) か "luw" (長単位)
     """
+    if output_format == "conllu":
+        return await _run("parse", text, dic, dependency=True, post=lambda docs: to_conllu(docs, unit))
     docs = await _run("parse", text, dic, dependency=True)
     if output_format == "json":
         return _dumps([{

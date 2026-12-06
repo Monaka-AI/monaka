@@ -304,7 +304,7 @@ pip install "monaka[mcp,dep]"
 |------|--------------|--------|
 | `segment_bunsetsu` | Bunsetsu segmentation | one sentence per line, separated by spaces / JSON |
 | `segment_luw` | LUW segmentation with POS | `LUW/POS` separated by spaces / JSON |
-| `parse` | Bunsetsu dependency parsing | CaboCha format / JSON |
+| `parse` | Bunsetsu dependency parsing | CaboCha format / JSON / UD (CoNLL-U, via cabocha2ud; `unit` is `suw` or `luw`) |
 | `list_dictionaries` | List the period-specific UniDic dictionaries | JSON |
 
 Every analysis tool takes `text`, `dic` (UniDic dictionary name, default `gendai`) and `output_format`.

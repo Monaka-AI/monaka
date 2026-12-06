@@ -105,7 +105,7 @@ monaka.mcpserver module
 =======================
 
 .. automodule:: monaka.mcpserver
-   :members: split_sentences, to_cabocha, check_quota, record_usage, usage_store, current_principal, available_dictionaries, Settings, Engine, Principal, OAuthTokenVerifier, RateLimiter, client_ip, AuthMiddleware, resource_metadata_url, http_app, main
+   :members: split_sentences, to_cabocha, to_conllu, cabocha2ud_dir, check_quota, record_usage, usage_store, current_principal, available_dictionaries, Settings, Engine, Principal, OAuthTokenVerifier, RateLimiter, client_ip, AuthMiddleware, resource_metadata_url, http_app, main
    :show-inheritance:
 
 monaka.mcp\_usage module

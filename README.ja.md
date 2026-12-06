@@ -306,7 +306,7 @@ pip install "monaka[mcp,dep]"
 |--------|------|------|
 | `segment_bunsetsu` | 文節区切り | 1 行 1 文で空白区切り / JSON |
 | `segment_luw` | 品詞付きの長単位区切り | `長単位/品詞` を空白区切り / JSON |
-| `parse` | 文節係り受け解析 | CaboCha 形式 / JSON |
+| `parse` | 文節係り受け解析 | CaboCha 形式 / JSON / UD 形式 (CoNLL-U。cabocha2ud で変換。`unit` は `suw` か `luw`) |
 | `list_dictionaries` | 時代別の UniDic 辞書の一覧 | JSON |
 
 解析ツールはどれも `text`、`dic` (UniDic 辞書名、既定は `gendai`)、`output_format` を受け取ります。
