@@ -397,6 +397,26 @@ python evaluation/ud_gsd/prepare.py        # fetch the treebanks and the evaluat
 python evaluation/ud_gsd/evaluate_gsd.py   # parse, convert and score
 ```
 
+The same evaluation on the test sets (7,881 sentences) of [UD_Japanese-BCCWJ](https://github.com/UniversalDependencies/UD_Japanese-BCCWJ) and
+[UD_Japanese-BCCWJLUW](https://github.com/UniversalDependencies/UD_Japanese-BCCWJLUW) 2.10 (the same domain as the training data):
+
+| Metric | Raw text (SUW) | Raw text (LUW) | Gold SUW (SUW) | Gold SUW (LUW) | Gold SUW+LUW+Bunsetsu (SUW) | Gold SUW+LUW+Bunsetsu (LUW) |
+|---|---|---|---|---|---|---|
+| Words | 99.41 | 99.22 | 100.00 | 99.47 | 100.00 | 100.00 |
+| UPOS | 98.76 | 98.64 | 99.08 | 98.73 | 99.16 | 100.00 |
+| Lemmas | 97.49 | 92.69 | 97.13 | 92.99 | 97.13 | 93.34 |
+| UAS | 95.38 | 94.31 | 95.71 | 94.31 | 96.98 | 96.29 |
+| LAS | 93.84 | 92.36 | 94.04 | 92.36 | 95.40 | 94.66 |
+| CLAS | 90.32 | 86.27 | 90.45 | 86.19 | 92.25 | 89.27 |
+| MLAS | 89.44 | 85.28 | 89.37 | 85.15 | 91.23 | 88.83 |
+| BLEX | 87.55 | 75.55 | 86.33 | 75.55 | 87.91 | 78.05 |
+
+The LUW and Bunsetsu model was trained on the BCCWJ core data, which may include these test sentences.
+The BCCWJ treebanks with surface forms require a BCCWJ license, so the script takes a local copy:
+```sh
+python evaluation/ud_bccwj/evaluate_bccwj.py --data-dir /path/to/UD_Japanese-BCCWJ_and_BCCWJLUW
+```
+
 ## Training monaka model
 
 ### LUW and Bunsetsu tokenizer/chunker
@@ -513,4 +533,62 @@ tensorboard --logdir [output_dir]/tb
     abstract = "In Japanese, the natural minimal phrase of a sentence is the {``}bunsetsu{''} and it serves as a natural boundary of a sentence for native speakers rather than words, and thus grammatical analysis in Japanese linguistics commonly operates on the basis of bunsetsu units.In contrast, because Japanese does not have delimiters between words, there are two major categories of word definition, namely, Short Unit Words (SUWs) and Long Unit Words (LUWs).Though a SUW dictionary is available, LUW is not.Hence, this study focuses on providing deep learning-based (or LLM-based) bunsetsu and Long Unit Words analyzer for the Heian period (AD 794-1185) and evaluating its performances.We model the parser as transformer-based joint sequential labels model, which combine bunsetsu BI tag, LUW BI tag, and LUW Part-of-Speech (POS) tag for each SUW token.We train our models on corpora of each period including contemporary and historical Japanese.The results range from 0.976 to 0.996 in f1 value for both bunsetsu and LUW reconstruction indicating that our models achieve comparable performance with models for a contemporary Japanese corpus.Through the statistical analysis and diachronic case study, the estimation of bunsetsu could be influenced by the grammaticalization of morphemes.",
 }
 
+```
+
+[Structure Modeling Approach for UD Parsing of Historical Modern Japanese](https://aclanthology.org/2025.xllm-1.12/) (Ozaki et al., XLLM 2025)
+
+```bibtex
+@inproceedings{ozaki-etal-2025-structure,
+    title = "Structure Modeling Approach for {UD} Parsing of Historical {M}odern {J}apanese",
+    author = "Ozaki, Hiroaki  and
+      Omura, Mai  and
+      Komiya, Kanako  and
+      Asahara, Masayuki  and
+      Ogiso, Toshinobu",
+    editor = "Fei, Hao  and
+      Tu, Kewei  and
+      Zhang, Yuhui  and
+      Hu, Xiang  and
+      Han, Wenjuan  and
+      Jia, Zixia  and
+      Zheng, Zilong  and
+      Cao, Yixin  and
+      Zhang, Meishan  and
+      Lu, Wei  and
+      Siddharth, N.  and
+      {\O}vrelid, Lilja  and
+      Xue, Nianwen  and
+      Zhang, Yue",
+    booktitle = "Proceedings of the 1st Joint Workshop on Large Language Models and Structure Modeling ({XLLM} 2025)",
+    month = aug,
+    year = "2025",
+    address = "Vienna, Austria",
+    publisher = "Association for Computational Linguistics",
+    url = "https://aclanthology.org/2025.xllm-1.12/",
+    doi = "10.18653/v1/2025.xllm-1.12",
+    pages = "106--114",
+    ISBN = "979-8-89176-286-2"
+}
+```
+
+[Lemmatization of long unit words of historical Japanese](https://doi.org/10.1093/llc/fqag037) (Ozaki et al., Digital Scholarship in the Humanities, 2026)
+
+```bibtex
+@article{ozaki-etal-2026-lemmatization,
+    title = "Lemmatization of long unit words of historical {J}apanese",
+    author = "Ozaki, Hiroaki  and
+      Komiya, Kanako  and
+      Asahara, Masayuki  and
+      Ogiso, Toshinobu",
+    journal = "Digital Scholarship in the Humanities",
+    volume = "41",
+    number = "2",
+    pages = "909--920",
+    month = apr,
+    year = "2026",
+    publisher = "Oxford University Press",
+    issn = "2055-7671",
+    url = "https://doi.org/10.1093/llc/fqag037",
+    doi = "10.1093/llc/fqag037"
+}
 ```
