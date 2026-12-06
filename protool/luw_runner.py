@@ -49,7 +49,10 @@ def load_config(path: Optional[str] = None) -> Dict:
 
     優先順位: 引数 path > 環境変数 PROTOOL_CONFIG > protool/config.toml
     """
-    import tomllib
+    try:
+        import tomllib
+    except ModuleNotFoundError:  # Python 3.10 (transformers4 系のブランチ) では tomli を使う
+        import tomli as tomllib
     path = path or os.environ.get(CONFIG_ENV) or DEFAULT_CONFIG
     if not os.path.isfile(path):
         if path != DEFAULT_CONFIG:

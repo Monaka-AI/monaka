@@ -10,7 +10,7 @@
 
 ## セットアップ
 
-Python 3.11 以上。リポジトリのルートで:
+Python 3.11 以上 (transformers4 系のブランチでは 3.10 以上)。リポジトリのルートで:
 
 ```bash
 pip install -e .
