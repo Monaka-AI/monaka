@@ -10,6 +10,7 @@ Claude などの MCP クライアントから、Monaka の文節区切り・長�
 * ``segment_luw``: 長単位語区切り＋品詞 (空白区切り / JSON)
 * ``parse``: 文節係り受け解析 (CaboCha 形式 / JSON)
 * ``list_dictionaries``: 時代別辞書 (UniDic) の一覧 (JSON)
+* ``get_usage``: 呼び出した利用者の今月の利用文数と残り文数 (JSON。利用量を計測している場合)
 
 起動例::
 
@@ -46,14 +47,22 @@ Claude などの MCP クライアントから、Monaka の文節区切り・長�
   しばらく 429 を返す (既定: 10。0 で無効)
 * ``MONAKA_MCP_PROXY_HOPS``: クライアントの IP を X-Forwarded-For の後ろから何番目で取るか
   (既定: 1。X-Forwarded-For を付けるプロキシを何段経由するかに合わせる)
+* ``MONAKA_MCP_USAGE_BACKEND``: 利用量 (文数) の保存先。 ``none`` (既定。計測しない)、 ``memory``、 ``firestore``
+  (詳しくは :py:mod:`monaka.mcp_usage`)
+* ``MONAKA_MCP_FREE_QUOTA``: 無料プランの月の文数 (既定: 100)
+* ``MONAKA_MCP_PURCHASE_URL``: 残り文数が足りないときに案内する URL
+* ``MONAKA_MCP_FIRESTORE_PROJECT`` / ``MONAKA_MCP_FIRESTORE_DATABASE`` / ``MONAKA_MCP_FIRESTORE_PREFIX``:
+  Firestore のプロジェクト・データベース・コレクション名の接頭辞 (既定: 実行環境の既定 / ``(default)`` / ``mcp_``)
 * ``MONAKA_MODEL_DIR`` / ``MONAKA_DIC_DIR``: モデル・辞書置き場 (monaka 共通)
 
 API キーか OAuth のどちらかを設定すると、HTTP での呼び出しに認証が必要になる (両方の併用も可)。
 OAuth を設定すると、MCP の認可仕様に沿って ``/.well-known/oauth-protected-resource`` で
 保護リソースメタデータ (RFC 9728) を公開し、未認証のリクエストにはその URL を ``WWW-Authenticate`` で返す。
 
-利用量計測 (Firestore)・課金 (Stripe) は今後追加する。 :py:func:`record_usage` が
-利用量計測の差し込み口で、認証された利用者は :py:func:`current_principal` で取得できる。
+利用量を計測する場合、OAuth で認証された利用者ごとに、解析の前に残り文数を確認し
+(足りなければエラーを返す)、解析に成功したら文数を記録する (:py:func:`record_usage`)。
+API キーでの呼び出しは無制限 (内部・サービス用) として記録だけする。認証なしの呼び出しは計測しない。
+課金 (Stripe) は今後追加する。
 
 Note:
     torch などの重いライブラリは、最初の解析時に読み込む (起動を速くするため)。
@@ -62,6 +71,7 @@ Note:
 import os
 import re
 import hmac
+import logging
 import json
 import time
 import threading
@@ -82,6 +92,9 @@ except ImportError:  # mcp 1.x
     _MCP_V2 = False
 
 from monaka import __version__
+from monaka import mcp_usage
+
+logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -348,31 +361,79 @@ def _prepare(text: str) -> List[str]:
     return sentences
 
 
+_usage_store: Optional[mcp_usage.UsageStore] = None
+_usage_store_ready = False
+_usage_store_lock = threading.Lock()
+
+
+def usage_store() -> Optional[mcp_usage.UsageStore]:
+    """利用量の保存先 (MONAKA_MCP_USAGE_BACKEND から作る。計測しない場合は None)"""
+    global _usage_store, _usage_store_ready
+    with _usage_store_lock:
+        if not _usage_store_ready:
+            _usage_store = mcp_usage.create_store()
+            _usage_store_ready = True
+        return _usage_store
+
+
+def set_usage_store(store: Optional[mcp_usage.UsageStore]) -> None:
+    """利用量の保存先を差し替える (テスト用)"""
+    global _usage_store, _usage_store_ready
+    with _usage_store_lock:
+        _usage_store, _usage_store_ready = store, True
+
+
+def _metered_user(principal: Optional["Principal"]) -> Optional[str]:
+    """利用量を計測する利用者 ID (計測しない場合は None)"""
+    if principal is None:
+        return None
+    return principal.subject
+
+
+def check_quota(n_sentences: int, principal: Optional["Principal"] = None) -> None:
+    """n 文を解析できるか確認する。足りなければ mcp_usage.QuotaExceeded
+
+    保存先にアクセスできない場合は mcp_usage.UsageUnavailable (安全のため解析しない)。
+    """
+    store, user = usage_store(), _metered_user(principal)
+    if store is None or user is None:
+        return
+    store.check(user, n_sentences)
+
+
 def record_usage(tool: str, n_sentences: int, principal: Optional["Principal"] = None) -> None:
-    """利用量 (文数) の記録 (Firestore 連携の差し込み口。現状は何もしない)
+    """解析に成功した文数を記録する (記録に失敗しても解析結果は返す)
 
     Args:
         tool: ツール名
         n_sentences: 解析した文数
-        principal: 呼び出した利用者 (stdio や認証なしの HTTP では None)
+        principal: 呼び出した利用者 (stdio や認証なしの HTTP では None。計測しない)
     """
-    return None
+    store, user = usage_store(), _metered_user(principal)
+    if store is None or user is None:
+        return
+    try:
+        store.commit(user, tool, n_sentences)
+    except Exception:
+        logger.exception("failed to record usage: user=%s tool=%s sentences=%d", user, tool, n_sentences)
 
 
 async def _run(tool: str, text: str, dic: str, dependency: bool = False) -> List[Any]:
-    """入力を検証して解析する。クライアントに見せるエラーは ToolError にする"""
+    """入力を検証し、残り文数を確認して解析する。クライアントに見せるエラーは ToolError にする"""
+    principal = current_principal()
     try:
         _check_dictionary(dic)
         sentences = _prepare(text)
         if dependency and settings.dep_model is None:
             raise RuntimeError("dependency parsing is not enabled on this server")
+        await anyio.to_thread.run_sync(check_quota, len(sentences), principal)
         with anyio.fail_after(settings.timeout):
             docs = await anyio.to_thread.run_sync(engine.analyze, sentences, dic, dependency)
     except TimeoutError:
         raise ToolError(f"analysis timed out ({settings.timeout:g} sec). try shorter text")
-    except (ValueError, RuntimeError, FileNotFoundError) as e:
+    except (ValueError, RuntimeError, FileNotFoundError, mcp_usage.QuotaExceeded, mcp_usage.UsageUnavailable) as e:
         raise ToolError(str(e))
-    record_usage(tool, len(sentences), current_principal())
+    await anyio.to_thread.run_sync(record_usage, tool, len(sentences), principal)
     return docs
 
 
@@ -486,6 +547,24 @@ async def parse(text: str, dic: DicParam = "gendai", output_format: Literal["cab
                           "dep": b.dep, "luw": [_luw_info(l) for l in b.luws]} for b in d.bunsetsu],
         } for d in docs])
     return "\n".join(to_cabocha(d) for d in docs)
+
+
+@mcp.tool()
+async def get_usage() -> str:
+    """呼び出した利用者の今月の利用状況を返す (JSON)
+
+    user_id (利用者 ID)、plan (プラン)、unlimited (無制限か)、month (年月)、used (今月の利用文数)、
+    monthly_quota / monthly_remaining (今月のプランの文数と残り)、credits (パック残高)、
+    remaining (使える残り文数の合計。無制限なら null) を返す。
+    """
+    store, user = usage_store(), _metered_user(current_principal())
+    if store is None or user is None:
+        return _dumps({"metered": False, "message": "usage is not metered for this connection"})
+    try:
+        st = await anyio.to_thread.run_sync(store.status, user)
+    except mcp_usage.UsageUnavailable as e:
+        raise ToolError(str(e))
+    return _dumps(dict(st.to_dict(), metered=True))
 
 
 @mcp.tool()

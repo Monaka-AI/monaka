@@ -45,6 +45,9 @@ Python 3.11 以上が必要です。 ``mcp`` extra を付けてインストー�
    * - ``list_dictionaries``
      - 時代別辞書 (UniDic) の一覧
      - JSON
+   * - ``get_usage``
+     - 呼び出した利用者の今月の利用文数と残り文数 (利用量を計測している場合)
+     - JSON
 
 解析を行う3つのツールは、次の引数をとります。
 
@@ -174,7 +177,59 @@ Claude のカスタムコネクタなどから利用者ごとにサインイン�
 * API キー (``MONAKA_MCP_API_KEYS``) と併用できます。どちらかで認証できればよく、
   バッチ処理や開発用には API キーを使えます。
 * 認証された利用者は :py:func:`monaka.mcpserver.current_principal` で取得でき、
-  :py:func:`monaka.mcpserver.record_usage` にも渡されます (OAuth ではトークンの ``sub``)。
+  利用量の計測にも使われます (OAuth ではトークンの ``sub``)。
+
+利用量の計測と無制限アカウント
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+``MONAKA_MCP_USAGE_BACKEND`` を ``memory`` (開発・テスト用) か ``firestore`` (Google Cloud Firestore。
+``pip install "monaka[mcp-firestore]"`` が必要) にすると、利用者ごとに解析した文数を数えます。
+
+* 利用者は OAuth のトークンの ``sub`` で区別します。解析の前に残り文数を確認し、足りなければ
+  エラー (``MONAKA_MCP_PURCHASE_URL`` を設定すると購入ページの案内付き) を返します。
+  解析に成功した文数だけを数えます。
+* 文数は、その月のプランの文数 → パック残高の順に減らします。月の区切りは日本時間の月初で、
+  プランの文数は翌月に繰り越しません。
+
+  .. list-table::
+     :header-rows: 1
+
+     * - プラン
+       - 月の文数
+     * - ``free``
+       - ``MONAKA_MCP_FREE_QUOTA`` (既定: 100)
+     * - ``light``
+       - 10,000
+     * - ``standard``
+       - 40,000
+
+* 管理者・開発者・テストユーザーには、無制限の権限を付けられます (期限付きにもできます)。
+  無制限の利用者も、文数は記録します。
+* API キーでの呼び出しは無制限 (内部・サービス用) として記録だけします。認証なしの呼び出しは数えません。
+* 利用者は ``get_usage`` ツールで、自分の利用者 ID と残り文数を確認できます。
+* 保存先にアクセスできない場合は、安全のため解析せずにエラーを返します (解析後の記録に失敗した場合は、
+  ログに残して結果を返します)。
+
+権限やプランは ``monaka_mcp_admin`` コマンドで設定します (保存先は同じ環境変数で指定します)。
+
+.. code-block:: sh
+
+    export MONAKA_MCP_USAGE_BACKEND=firestore
+    # テストユーザーに無制限の権限を付ける (tester は期限を省略すると 90 日)
+    monaka_mcp_admin grant "google-oauth2|1234567890" --role tester
+    # 開発者に無期限で付ける / 期限を指定する
+    monaka_mcp_admin grant "auth0|abcdef" --role developer
+    monaka_mcp_admin grant "auth0|abcdef" --role admin --until 2027-03-31
+    # 取り消す
+    monaka_mcp_admin revoke "auth0|abcdef"
+    # 利用状況を見る、無制限の利用者の一覧
+    monaka_mcp_admin show "auth0|abcdef"
+    monaka_mcp_admin list --unlimited
+    # プラン・パック残高を手動で設定する (課金の連携までの暫定・テスト用)
+    monaka_mcp_admin set-plan "auth0|abcdef" light --until 2027-01-31
+    monaka_mcp_admin add-credits "auth0|abcdef" 4000
+
+管理コマンドの操作は、保存先に記録します (Firestore では ``admin_log`` コレクション)。
 
 回数制限
 ^^^^^^^^
@@ -255,6 +310,14 @@ HTTP で公開する場合は、回数制限がかかります (``streamable-htt
      - アクセストークンの audience (既定: ``MONAKA_MCP_RESOURCE_URL``)
    * - ``MONAKA_MCP_OAUTH_SCOPES``
      - アクセストークンに必須のスコープ (カンマ区切り。既定: なし)
+   * - ``MONAKA_MCP_USAGE_BACKEND``
+     - 利用量 (文数) の保存先。 ``none`` (既定。計測しない)、 ``memory`` 、 ``firestore``
+   * - ``MONAKA_MCP_FREE_QUOTA``
+     - 無料プランの月の文数 (既定: 100)
+   * - ``MONAKA_MCP_PURCHASE_URL``
+     - 残り文数が足りないときに案内する URL
+   * - ``MONAKA_MCP_FIRESTORE_PROJECT`` / ``MONAKA_MCP_FIRESTORE_DATABASE`` / ``MONAKA_MCP_FIRESTORE_PREFIX``
+     - Firestore のプロジェクト・データベース・コレクション名の接頭辞 (既定: 実行環境の既定 / ``(default)`` / ``mcp_``)
    * - ``MONAKA_MCP_RATE_LIMIT``
      - 呼び出し元 (利用者・API キー。認証なしの場合はクライアントの IP) ごとの1分あたりの最大リクエスト数
        (既定: 120。0 で無効)
@@ -274,6 +337,5 @@ HTTP で公開する場合は、回数制限がかかります (``streamable-htt
 =========
 
 * API キーか OAuth のどちらも設定しない場合、HTTP でも認証なしで呼び出せます。
-* 利用量 (文数) の計測と課金には、まだ対応していません。
-  利用量の計測は :py:func:`monaka.mcpserver.record_usage` に追加する予定です。
+* 課金 (購入・サブスクの決済) には、まだ対応していません。プランとパック残高は ``monaka_mcp_admin`` で設定します。
 * ``mcp`` パッケージの 1.x と 2.x の両方で動きます。

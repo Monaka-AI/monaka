@@ -342,6 +342,7 @@ claude mcp add --transport http monaka https://<host>/mcp --header "Authorizatio
 Claude のコネクタから利用者ごとにサインインさせるには、`MONAKA_MCP_OAUTH_ISSUER` (Auth0 のテナントなどの OpenID Connect の issuer) と
 `MONAKA_MCP_RESOURCE_URL` (`https://<host>/mcp`) を設定します。issuer の JWT アクセストークンを受け付け、
 `/.well-known/oauth-protected-resource` で OAuth の保護リソースのメタデータを返すようになります。
+`MONAKA_MCP_USAGE_BACKEND=firestore` を設定すると、利用者ごとの利用量 (月の文数、プラン、パックの残高、管理者・開発者・テストユーザー用の無制限アカウント) を記録し、`monaka_mcp_admin` で管理できます。
 HTTP のリクエストには、呼び出し元ごとの回数制限 (`MONAKA_MCP_RATE_LIMIT`、1 分あたり 120) と、IP ごとの認証失敗の回数制限 (`MONAKA_MCP_AUTH_FAIL_LIMIT`、1 分あたり 10) がかかります。
 詳しくは `docs/source/06_mcp.rst` を参照してください。
 

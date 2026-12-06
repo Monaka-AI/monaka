@@ -340,6 +340,7 @@ Main settings (environment variables): `MONAKA_MCP_MODEL`, `MONAKA_MCP_DEP_MODEL
 For per-user sign-in from Claude connectors, set `MONAKA_MCP_OAUTH_ISSUER` (an OpenID Connect issuer such as an Auth0 tenant)
 and `MONAKA_MCP_RESOURCE_URL` (`https://<host>/mcp`): the server then accepts the issuer's JWT access tokens and serves
 the OAuth protected resource metadata at `/.well-known/oauth-protected-resource`.
+Per-user usage (sentences per month, plans, pack credits and unlimited accounts for admins/developers/testers) can be metered with `MONAKA_MCP_USAGE_BACKEND=firestore` and managed with `monaka_mcp_admin`.
 HTTP requests are rate limited per caller (`MONAKA_MCP_RATE_LIMIT`, 120/min) and per IP for failed authentication (`MONAKA_MCP_AUTH_FAIL_LIMIT`, 10/min).
 See `docs/source/06_mcp.rst` for details.
 

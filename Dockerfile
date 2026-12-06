@@ -20,7 +20,7 @@ RUN pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.13.0"
 
 COPY pyproject.toml README.md LICENSE ./
 COPY monaka ./monaka
-RUN pip install ".[dep,mcp]" onnxruntime
+RUN pip install ".[dep,mcp,mcp-firestore]" onnxruntime
 
 # 辞書・モデルの取得と、トークナイザのキャッシュ (1回解析して Hugging Face から取得させる)
 RUN monaka download gendai \
