@@ -594,3 +594,23 @@ tensorboard --logdir [output_dir]/tb
     doi = "10.1093/llc/fqag037"
 }
 ```
+
+[Monaka による BCCWJ2 における長単位情報の付与支援](https://www.anlp.jp/proceedings/annual_meeting/2026/pdf_dir/Q2-9.pdf) (尾崎ほか, 言語処理学会第32回年次大会, 2026)
+
+```bibtex
+@inproceedings{ozaki-etal-2026-bccwj2,
+    title = "{Monaka} による {BCCWJ2} における長単位情報の付与支援",
+    author = "尾崎, 太亮  and
+      浅田, 宗磨  and
+      古宮, 嘉那子  and
+      近藤, 明日子  and
+      小木曽, 智信",
+    booktitle = "言語処理学会第32回年次大会 発表論文集",
+    month = mar,
+    year = "2026",
+    pages = "907--912",
+    note = "Q2-9",
+    publisher = "言語処理学会",
+    url = "https://www.anlp.jp/proceedings/annual_meeting/2026/pdf_dir/Q2-9.pdf"
+}
+```
