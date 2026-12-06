@@ -17,11 +17,25 @@ pip install -e .
 pip install -r protool/requirements.txt
 ```
 
-長単位解析モデルが入っていなければダウンロードします (既定の置き場は `~/.cache/monaka`、
-環境変数 `MONAKA_MODEL_DIR` で変更可):
+### モデル置き場の設定
+
+モデル置き場は画面からは変えられません。デプロイ先の環境に合わせて `protool/config.toml` を書き換えます。
+
+```toml
+model_dir = "/opt/monaka/models"
+```
+
+- `model_dir` が空のときは、環境変数 `MONAKA_MODEL_DIR`、それもなければ `~/.cache/monaka` を使います。
+- 別の場所の設定ファイルを使うときは、環境変数 `PROTOOL_CONFIG` にそのパスを指定します
+  (例: `PROTOOL_CONFIG=/etc/protool/config.toml streamlit run protool/app.py`)。指定したファイルがなければエラーになります。
+- 変更はブラウザでページを更新すると反映されます (再起動は不要)。
+
+### モデルのダウンロード
+
+長単位解析モデルが入っていなければ、設定したモデル置き場にダウンロードします:
 
 ```bash
-monaka download bccwj_core_bigbird
+monaka download bccwj_core_bigbird --model-dir /opt/monaka/models   # model_dir が空なら --model-dir は不要
 ```
 
 (`bccwj_core_bigbird` は 3 つの CV モデル `bccwj_core_bigbird_cv0`〜`cv2` のアンサンブルです。

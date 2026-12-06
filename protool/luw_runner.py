@@ -39,6 +39,31 @@ KNOWN_COLUMNS = set(SUW_LIST) | set(BCPEXPORT_LIST)
 FILE_KINDS = {"csv": "CSV", "tsv": "TSV", "xlsx": "Excel (xlsx)"}
 EXTENSIONS = {"csv": ".csv", "tsv": ".tsv", "xlsx": ".xlsx"}
 
+# 設定ファイル。環境変数 PROTOOL_CONFIG で別の場所を指定できる
+CONFIG_ENV = "PROTOOL_CONFIG"
+DEFAULT_CONFIG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.toml")
+
+
+def load_config(path: Optional[str] = None) -> Dict:
+    """デプロイ先ごとの設定 (TOML) を読む。ファイルがなければ空の設定を返す
+
+    優先順位: 引数 path > 環境変数 PROTOOL_CONFIG > protool/config.toml
+    """
+    import tomllib
+    path = path or os.environ.get(CONFIG_ENV) or DEFAULT_CONFIG
+    if not os.path.isfile(path):
+        if path != DEFAULT_CONFIG:
+            raise FileNotFoundError(f"設定ファイル {path} がありません")
+        return {}
+    with open(path, "rb") as f:
+        return tomllib.load(f)
+
+
+def config_model_dir(config: Dict) -> Optional[str]:
+    """設定のモデル置き場。未指定 (空) なら None (MONAKA_MODEL_DIR か ~/.cache/monaka を使う)"""
+    model_dir = (config.get("model_dir") or "").strip()
+    return os.path.expanduser(model_dir) if model_dir else None
+
 
 @dataclass
 class InputTable:

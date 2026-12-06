@@ -22,6 +22,13 @@ MAIN_COLUMNS = {
 
 st.set_page_config(page_title="Monaka 長単位解析", layout="wide")
 
+# モデル置き場は画面ではなく設定ファイル (protool/config.toml か PROTOOL_CONFIG) で指定する
+try:
+    model_dir_root = R.config_model_dir(R.load_config())
+except Exception as e:  # noqa: BLE001
+    st.error(f"設定ファイルを読み込めません: {e}")
+    st.stop()
+
 
 @st.cache_resource(show_spinner="モデルを読み込んでいます…")
 def get_predictor(model_dirs: tuple, device: str):
@@ -37,9 +44,6 @@ def to_frame(rows, columns) -> pd.DataFrame:
 # ------------------------------------------------------------ sidebar: options
 with st.sidebar:
     st.header("解析の設定")
-    model_dir_root = st.text_input("モデル置き場", value="",
-                                   placeholder=R.get_model_dir(None),
-                                   help="未指定時は環境変数 MONAKA_MODEL_DIR、それもなければ ~/.cache/monaka") or None
     installed = R.list_models(model_dir_root)
     OTHER = "(モデル名・フォルダを入力)"
     default = installed.index("bccwj_core_bigbird") if "bccwj_core_bigbird" in installed else 0
