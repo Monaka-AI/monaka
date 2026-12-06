@@ -572,3 +572,25 @@ tensorboard --logdir [output_dir]/tb
     ISBN = "979-8-89176-286-2"
 }
 ```
+
+[Lemmatization of long unit words of historical Japanese](https://doi.org/10.1093/llc/fqag037) (Ozaki et al., Digital Scholarship in the Humanities, 2026)
+
+```bibtex
+@article{ozaki-etal-2026-lemmatization,
+    title = "Lemmatization of long unit words of historical {J}apanese",
+    author = "Ozaki, Hiroaki  and
+      Komiya, Kanako  and
+      Asahara, Masayuki  and
+      Ogiso, Toshinobu",
+    journal = "Digital Scholarship in the Humanities",
+    volume = "41",
+    number = "2",
+    pages = "909--920",
+    month = apr,
+    year = "2026",
+    publisher = "Oxford University Press",
+    issn = "2055-7671",
+    url = "https://doi.org/10.1093/llc/fqag037",
+    doi = "10.1093/llc/fqag037"
+}
+```
