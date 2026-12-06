@@ -33,12 +33,27 @@ Claude などの MCP クライアントから、Monaka の文節区切り・長�
 * ``MONAKA_MCP_MAX_SENTENCE_CHARS``: 1文の最大文字数 (既定: 300)
 * ``MONAKA_MCP_TIMEOUT``: 1回の呼び出しのタイムアウト秒 (既定: 60)
 * ``MONAKA_MCP_BATCH_SIZE``: 推論時のバッチサイズ (既定: 8)
-* ``MONAKA_MCP_API_KEYS``: HTTP 公開時に受け付ける API キー (カンマ区切り。指定時は
-  ``Authorization: Bearer <key>`` または ``X-API-Key: <key>`` を必須にする)
+* ``MONAKA_MCP_API_KEYS``: HTTP 公開時に受け付ける API キー (カンマ区切り。
+  ``Authorization: Bearer <key>`` または ``X-API-Key: <key>`` で送る)
+* ``MONAKA_MCP_OAUTH_ISSUER``: OAuth 認可サーバー (Auth0 など) の issuer。例: ``https://<認可サーバー>/``。
+  指定すると、その認可サーバーが発行したアクセストークン (JWT) を受け付ける
+* ``MONAKA_MCP_RESOURCE_URL``: このサーバーの公開 URL (例: ``https://mcp.example.com/mcp``)。OAuth 利用時は必須
+* ``MONAKA_MCP_OAUTH_AUDIENCE``: アクセストークンの audience (既定: ``MONAKA_MCP_RESOURCE_URL``)
+* ``MONAKA_MCP_OAUTH_SCOPES``: 必須のスコープ (カンマ区切り。既定: なし)
+* ``MONAKA_MCP_RATE_LIMIT``: 呼び出し元 (利用者・API キー、認証なしならクライアントの IP) ごとの
+  1分あたりの最大リクエスト数 (既定: 120。0 で無効)
+* ``MONAKA_MCP_AUTH_FAIL_LIMIT``: クライアントの IP ごとの1分あたりの認証失敗の上限。超えると
+  しばらく 429 を返す (既定: 10。0 で無効)
+* ``MONAKA_MCP_PROXY_HOPS``: クライアントの IP を X-Forwarded-For の後ろから何番目で取るか
+  (既定: 1。X-Forwarded-For を付けるプロキシを何段経由するかに合わせる)
 * ``MONAKA_MODEL_DIR`` / ``MONAKA_DIC_DIR``: モデル・辞書置き場 (monaka 共通)
 
-OAuth・利用量計測 (Firestore)・課金 (Stripe) は今後追加する。 :py:func:`record_usage` が
-利用量計測の差し込み口になっている。
+API キーか OAuth のどちらかを設定すると、HTTP での呼び出しに認証が必要になる (両方の併用も可)。
+OAuth を設定すると、MCP の認可仕様に沿って ``/.well-known/oauth-protected-resource`` で
+保護リソースメタデータ (RFC 9728) を公開し、未認証のリクエストにはその URL を ``WWW-Authenticate`` で返す。
+
+利用量計測 (Firestore)・課金 (Stripe) は今後追加する。 :py:func:`record_usage` が
+利用量計測の差し込み口で、認証された利用者は :py:func:`current_principal` で取得できる。
 
 Note:
     torch などの重いライブラリは、最初の解析時に読み込む (起動を速くするため)。
@@ -46,9 +61,13 @@ Note:
 
 import os
 import re
+import hmac
 import json
+import time
 import threading
+import contextvars
 
+from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Literal, Optional, Sequence
 
 import anyio
@@ -104,6 +123,14 @@ class Settings:
         self.batch_size: int = _env_int("MONAKA_MCP_BATCH_SIZE", 8)
         keys = os.environ.get("MONAKA_MCP_API_KEYS", "")
         self.api_keys: List[str] = [k.strip() for k in keys.split(",") if k.strip()]
+        self.oauth_issuer: Optional[str] = os.environ.get("MONAKA_MCP_OAUTH_ISSUER") or None
+        self.resource_url: Optional[str] = os.environ.get("MONAKA_MCP_RESOURCE_URL") or None
+        self.oauth_audience: Optional[str] = os.environ.get("MONAKA_MCP_OAUTH_AUDIENCE") or None
+        scopes = os.environ.get("MONAKA_MCP_OAUTH_SCOPES", "")
+        self.oauth_scopes: List[str] = [x.strip() for x in scopes.split(",") if x.strip()]
+        self.rate_limit: int = _env_int("MONAKA_MCP_RATE_LIMIT", 120)
+        self.auth_fail_limit: int = _env_int("MONAKA_MCP_AUTH_FAIL_LIMIT", 10)
+        self.proxy_hops: int = _env_int("MONAKA_MCP_PROXY_HOPS", 1)
 
 
 settings = Settings()
@@ -321,8 +348,14 @@ def _prepare(text: str) -> List[str]:
     return sentences
 
 
-def record_usage(tool: str, n_sentences: int) -> None:
-    """利用量 (文数) の記録 (Firestore 連携の差し込み口。現状は何もしない)"""
+def record_usage(tool: str, n_sentences: int, principal: Optional["Principal"] = None) -> None:
+    """利用量 (文数) の記録 (Firestore 連携の差し込み口。現状は何もしない)
+
+    Args:
+        tool: ツール名
+        n_sentences: 解析した文数
+        principal: 呼び出した利用者 (stdio や認証なしの HTTP では None)
+    """
     return None
 
 
@@ -339,7 +372,7 @@ async def _run(tool: str, text: str, dic: str, dependency: bool = False) -> List
         raise ToolError(f"analysis timed out ({settings.timeout:g} sec). try shorter text")
     except (ValueError, RuntimeError, FileNotFoundError) as e:
         raise ToolError(str(e))
-    record_usage(tool, len(sentences))
+    record_usage(tool, len(sentences), current_principal())
     return docs
 
 
@@ -465,40 +498,306 @@ def list_dictionaries() -> str:
 
 
 # ---------------------------------------------------------------------------
-# HTTP (Streamable HTTP) 用の API キー認証
+# HTTP (Streamable HTTP) 用の認証 (API キー / OAuth)
 # ---------------------------------------------------------------------------
 
-class APIKeyMiddleware:
-    """API キーを検証する ASGI ミドルウェア (MONAKA_MCP_API_KEYS が設定されている場合のみ)"""
+@dataclass
+class Principal:
+    """認証された呼び出し元
 
-    def __init__(self, app: Callable, keys: Sequence[str]) -> None:
-        self.app = app
-        self.keys = set(keys)
+    Attributes:
+        kind: "oauth" (OAuth のアクセストークン) または "apikey"
+        subject: 利用者の識別子。OAuth はトークンの ``sub`` (Auth0 のユーザー ID など)、
+            API キーは "apikey:<キーの SHA-256 の先頭 12 文字>"
+        client_id: OAuth クライアント (Claude など) の ID。API キーでは None
+        scopes: 許可されたスコープ
+        claims: アクセストークンのクレーム (API キーでは空)
+    """
+    kind: str
+    subject: str
+    client_id: Optional[str] = None
+    scopes: List[str] = field(default_factory=list)
+    claims: Dict[str, Any] = field(default_factory=dict)
 
-    def _candidates(self, scope) -> List[str]:
-        """リクエストに含まれるキーの候補
 
-        Cloud Run の IAM 認証を併用すると Authorization には ID トークンが入るため、
-        X-API-Key も合わせて確認する。
+_PRINCIPAL: contextvars.ContextVar[Optional[Principal]] = contextvars.ContextVar("monaka_mcp_principal", default=None)
+
+
+def current_principal() -> Optional[Principal]:
+    """処理中のリクエストの呼び出し元 (認証なしの場合は None)"""
+    return _PRINCIPAL.get()
+
+
+class OAuthTokenVerifier:
+    """OAuth 認可サーバー (Auth0 など) が発行した JWT のアクセストークンを検証する
+
+    署名鍵は issuer の OpenID Connect メタデータ (``.well-known/openid-configuration``) の ``jwks_uri``
+    から取得してキャッシュする。issuer・audience・有効期限・署名 (RS256 / ES256) を確認する。
+    """
+
+    def __init__(self, issuer: str, audience: str, algorithms: Sequence[str] = ("RS256", "ES256")) -> None:
+        self.issuer = issuer if issuer.endswith("/") else issuer + "/"
+        self.audience = audience
+        self.algorithms = list(algorithms)
+        self._jwks_client = None
+        self._lock = threading.Lock()
+
+    def _jwks(self):
+        with self._lock:
+            if self._jwks_client is None:
+                import jwt
+                import urllib.request
+                with urllib.request.urlopen(self.issuer + ".well-known/openid-configuration", timeout=10) as r:
+                    jwks_uri = json.load(r)["jwks_uri"]
+                self._jwks_client = jwt.PyJWKClient(jwks_uri, cache_keys=True, lifespan=3600)
+            return self._jwks_client
+
+    def verify(self, token: str) -> Optional[Principal]:
+        """トークンを検証する (同期処理。鍵の取得でネットワークにアクセスすることがある)
+
+        Returns:
+            Optional[Principal]: 有効なら呼び出し元、無効なら None
         """
-        headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
-        out = list()
-        auth = headers.get("authorization", "")
-        if auth.lower().startswith("bearer "):
-            out.append(auth[7:].strip())
-        if headers.get("x-api-key"):
-            out.append(headers["x-api-key"].strip())
+        import jwt
+        try:
+            key = self._jwks().get_signing_key_from_jwt(token).key
+            claims = jwt.decode(token, key, algorithms=self.algorithms, audience=self.audience,
+                                issuer=self.issuer, options={"require": ["exp", "iss", "aud", "sub"]})
+        except Exception:
+            return None
+        scopes = str(claims.get("scope", "")).split() + list(claims.get("permissions", []) or [])
+        return Principal(kind="oauth", subject=str(claims["sub"]),
+                         client_id=claims.get("azp") or claims.get("client_id"),
+                         scopes=sorted(set(scopes)), claims=claims)
+
+
+def resource_metadata_url(resource_url: str) -> str:
+    """保護リソースメタデータの URL (RFC 9728: ホストの直後に /.well-known/oauth-protected-resource を挟む)"""
+    from urllib.parse import urlsplit
+    u = urlsplit(resource_url)
+    path = u.path.rstrip("/")
+    return f"{u.scheme}://{u.netloc}/.well-known/oauth-protected-resource{path}"
+
+
+class RateLimiter:
+    """キーごとのトークンバケットによる回数制限 (1分あたり limit 回。プロセス内で管理する)
+
+    Cloud Run で複数のインスタンスが動く場合、制限はインスタンスごとにかかる。
+
+    Args:
+        limit: 1分あたりの上限 (0 以下で無効)
+        max_keys: 覚えておくキーの最大数 (超えたら満杯に戻ったキーを捨てる)
+    """
+
+    def __init__(self, limit: int, max_keys: int = 100000) -> None:
+        self.limit = limit
+        self.rate = limit / 60.0
+        self.max_keys = max_keys
+        self._buckets: Dict[str, List[float]] = dict()  # キー -> [残り, 最終更新時刻]
+
+    def _bucket(self, key: str, now: float) -> List[float]:
+        b = self._buckets.get(key)
+        if b is None:
+            if len(self._buckets) >= self.max_keys:
+                self._prune(now)
+            b = self._buckets[key] = [float(self.limit), now]
+        else:
+            b[0] = min(float(self.limit), b[0] + (now - b[1]) * self.rate)
+            b[1] = now
+        return b
+
+    def _prune(self, now: float) -> None:
+        full = [k for k, (n, t) in self._buckets.items() if n + (now - t) * self.rate >= self.limit]
+        for k in full:
+            del self._buckets[k]
+
+    def blocked(self, key: str, now: Optional[float] = None) -> float:
+        """消費せずに、制限中なら再試行までの秒数 (制限されていなければ 0) を返す"""
+        if self.limit <= 0:
+            return 0.0
+        b = self._bucket(key, now if now is not None else time.monotonic())
+        return 0.0 if b[0] >= 1.0 else (1.0 - b[0]) / self.rate
+
+    def hit(self, key: str, now: Optional[float] = None) -> float:
+        """1回分を消費する。上限を超えていたら消費せず、再試行までの秒数を返す (通れば 0)"""
+        if self.limit <= 0:
+            return 0.0
+        b = self._bucket(key, now if now is not None else time.monotonic())
+        if b[0] >= 1.0:
+            b[0] -= 1.0
+            return 0.0
+        return (1.0 - b[0]) / self.rate
+
+
+def client_ip(scope, proxy_hops: int = 1) -> str:
+    """クライアントの IP アドレス
+
+    X-Forwarded-For はクライアントが偽の値を前に足せるため、信頼できるプロキシ (Google のフロントエンドや
+    ロードバランサー) が付けた値を後ろから proxy_hops 番目で取る。ヘッダーがなければ接続元を使う。
+    """
+    for k, v in scope.get("headers", []):
+        if k.lower() == b"x-forwarded-for" and proxy_hops > 0:
+            ips = [x.strip() for x in v.decode("latin-1").split(",") if x.strip()]
+            if ips:
+                return ips[-min(proxy_hops, len(ips))]
+    client = scope.get("client")
+    return client[0] if client else "unknown"
+
+
+class AuthMiddleware:
+    """API キー・OAuth のアクセストークンを検証し、回数を制限する ASGI ミドルウェア
+
+    API キーは ``Authorization: Bearer <key>`` か ``X-API-Key: <key>`` で受け付ける
+    (Cloud Run の IAM 認証を併用すると Authorization には ID トークンが入るため、X-API-Key も確認する)。
+    OAuth を使う場合は、``/.well-known/oauth-protected-resource`` (とその下の ``/mcp``) で
+    保護リソースメタデータを返し、未認証のリクエストには ``WWW-Authenticate`` でその URL を伝える。
+
+    Args:
+        app: 保護する ASGI アプリ
+        api_keys: 受け付ける API キー
+        verifier: OAuth のトークン検証器 (None なら OAuth を使わない)
+        resource_url: このサーバーの公開 URL (OAuth 利用時は必須)
+        required_scopes: OAuth のアクセストークンに必須のスコープ
+        rate_limit: 呼び出し元ごとの1分あたりの最大リクエスト数 (0 で無効)
+        auth_fail_limit: IP ごとの1分あたりの認証失敗の上限 (0 で無効)
+        proxy_hops: クライアントの IP を X-Forwarded-For の後ろから何番目で取るか
+
+    API キーも OAuth も指定しない場合は認証をせず、IP ごとの回数制限だけをかける。
+    回数制限を超えたリクエストには 429 と ``Retry-After`` を返す。
+    """
+
+    def __init__(self, app: Callable, api_keys: Sequence[str] = (), verifier: Optional[OAuthTokenVerifier] = None,
+                 resource_url: Optional[str] = None, required_scopes: Sequence[str] = (),
+                 rate_limit: int = 0, auth_fail_limit: int = 0, proxy_hops: int = 1) -> None:
+        if verifier is not None and not resource_url:
+            raise ValueError("resource_url (MONAKA_MCP_RESOURCE_URL) is required when OAuth is enabled")
+        self.app = app
+        self.api_keys = [k.encode("utf-8") for k in api_keys]
+        self.verifier = verifier
+        self.resource_url = resource_url
+        self.required_scopes = list(required_scopes)
+        self.metadata_url = resource_metadata_url(resource_url) if verifier is not None else None
+        self._cache: Dict[str, tuple] = dict()  # トークン -> (呼び出し元, 有効期限)
+        self.require_auth = bool(self.api_keys) or verifier is not None
+        self.rate_limiter = RateLimiter(rate_limit)
+        self.auth_fail_limiter = RateLimiter(auth_fail_limit)
+        self.proxy_hops = proxy_hops
+
+    # ---- 保護リソースメタデータ ----
+    def _metadata(self) -> Dict[str, Any]:
+        out = {"resource": self.resource_url, "authorization_servers": [self.verifier.issuer],
+               "bearer_methods_supported": ["header"], "resource_name": "Monaka"}
+        if self.required_scopes:
+            out["scopes_supported"] = self.required_scopes
         return out
 
+    def _is_metadata_path(self, path: str) -> bool:
+        from urllib.parse import urlsplit
+        return self.verifier is not None and path in ("/.well-known/oauth-protected-resource",
+                                                      urlsplit(self.metadata_url).path)
+
+    # ---- 認証 ----
+    @staticmethod
+    def _headers(scope) -> Dict[str, str]:
+        return {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+
+    def _match_api_key(self, key: str) -> Optional[Principal]:
+        import hashlib
+        b = key.encode("utf-8")
+        if any(hmac.compare_digest(b, k) for k in self.api_keys):
+            return Principal(kind="apikey", subject="apikey:" + hashlib.sha256(b).hexdigest()[:12])
+        return None
+
+    async def _verify_oauth(self, token: str) -> Optional[Principal]:
+        now = time.time()
+        hit = self._cache.get(token)
+        if hit is not None and hit[1] > now:
+            return hit[0]
+        principal = await anyio.to_thread.run_sync(self.verifier.verify, token)
+        if principal is not None:
+            if len(self._cache) > 10000:
+                self._cache = {k: v for k, v in self._cache.items() if v[1] > now}
+            self._cache[token] = (principal, min(float(principal.claims.get("exp", now)), now + 300))
+        return principal
+
+    async def _authenticate(self, scope) -> Optional[Principal]:
+        headers = self._headers(scope)
+        x_api_key = headers.get("x-api-key", "").strip()
+        if x_api_key:
+            p = self._match_api_key(x_api_key)
+            if p is not None:
+                return p
+        auth = headers.get("authorization", "")
+        if auth.lower().startswith("bearer "):
+            token = auth[7:].strip()
+            p = self._match_api_key(token)
+            if p is not None:
+                return p
+            if self.verifier is not None and token.count(".") == 2:
+                return await self._verify_oauth(token)
+        return None
+
+    async def _send_json(self, send, status: int, body: Dict[str, Any], extra_headers=()) -> None:
+        data = json.dumps(body).encode("utf-8")
+        await send({"type": "http.response.start", "status": status,
+                    "headers": [(b"content-type", b"application/json"),
+                                (b"content-length", str(len(data)).encode())] + list(extra_headers)})
+        await send({"type": "http.response.body", "body": data})
+
+    async def _too_many(self, send, wait: float, message: str) -> None:
+        import math
+        await self._send_json(send, 429, {"error": "too_many_requests", "error_description": message},
+                              [(b"retry-after", str(max(1, math.ceil(wait))).encode())])
+
+    def _challenge(self, error: Optional[str] = None) -> bytes:
+        parts = list()
+        if self.metadata_url:
+            parts.append(f'resource_metadata="{self.metadata_url}"')
+        if error:
+            parts.append(f'error="{error}"')
+        if error == "insufficient_scope" and self.required_scopes:
+            parts.append(f'scope="{" ".join(self.required_scopes)}"')
+        return ("Bearer " + ", ".join(parts)).strip().encode("latin-1")
+
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and not any(k in self.keys for k in self._candidates(scope)):
-            body = b'{"error": "unauthorized"}'
-            await send({"type": "http.response.start", "status": 401,
-                        "headers": [(b"content-type", b"application/json"),
-                                    (b"www-authenticate", b"Bearer")]})
-            await send({"type": "http.response.body", "body": body})
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
             return
-        await self.app(scope, receive, send)
+        if self._is_metadata_path(scope.get("path", "")):
+            await self._send_json(send, 200, self._metadata(), [(b"cache-control", b"public, max-age=3600")])
+            return
+        ip = client_ip(scope, self.proxy_hops)
+        principal = None
+        if self.require_auth:
+            # 認証の失敗が続いている IP は、キーの総当たりを防ぐため、認証を試す前に断る
+            wait = self.auth_fail_limiter.blocked("ip:" + ip)
+            if wait > 0:
+                await self._too_many(send, wait, "too many failed authentication attempts")
+                return
+            principal = await self._authenticate(scope)
+            if principal is None:
+                self.auth_fail_limiter.hit("ip:" + ip)
+                has_token = "authorization" in self._headers(scope) or "x-api-key" in self._headers(scope)
+                await self._send_json(send, 401, {"error": "invalid_token" if has_token else "unauthorized"},
+                                      [(b"www-authenticate", self._challenge("invalid_token" if has_token else None))])
+                return
+            if principal.kind == "oauth" and not set(self.required_scopes) <= set(principal.scopes):
+                await self._send_json(send, 403, {"error": "insufficient_scope"},
+                                      [(b"www-authenticate", self._challenge("insufficient_scope"))])
+                return
+        wait = self.rate_limiter.hit(principal.subject if principal is not None else "ip:" + ip)
+        if wait > 0:
+            await self._too_many(send, wait, "rate limit exceeded")
+            return
+        token = _PRINCIPAL.set(principal)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            _PRINCIPAL.reset(token)
+
+
+#: 互換のための別名 (以前の API キー専用ミドルウェア)
+APIKeyMiddleware = AuthMiddleware
 
 
 def http_app(host: str = "127.0.0.1"):
@@ -513,8 +812,15 @@ def http_app(host: str = "127.0.0.1"):
         mcp.settings.stateless_http = True
         mcp.settings.host = host
         app = mcp.streamable_http_app()
-    if settings.api_keys:
-        app = APIKeyMiddleware(app, settings.api_keys)
+    verifier = None
+    if settings.oauth_issuer:
+        if not settings.resource_url:
+            raise ValueError("MONAKA_MCP_RESOURCE_URL is required when MONAKA_MCP_OAUTH_ISSUER is set")
+        verifier = OAuthTokenVerifier(settings.oauth_issuer, settings.oauth_audience or settings.resource_url)
+    if settings.api_keys or verifier is not None or settings.rate_limit > 0:
+        app = AuthMiddleware(app, settings.api_keys, verifier, settings.resource_url, settings.oauth_scopes,
+                             rate_limit=settings.rate_limit, auth_fail_limit=settings.auth_fail_limit,
+                             proxy_hops=settings.proxy_hops)
     return app
 
 

@@ -327,7 +327,7 @@ Or from Claude Desktop (`claude_desktop_config.json`):
 }
 ```
 
-Serve it over HTTP (Streamable HTTP, endpoint `/mcp`, port from `--port` or `PORT`), e.g. on Cloud Run:
+Serve it over HTTP (Streamable HTTP, endpoint `/mcp`, port from `--port` or `PORT`):
 ```sh
 MONAKA_MCP_API_KEYS=<key> monaka_mcp --transport streamable-http --host 0.0.0.0 --dep-model dep_bccwj_bert_attn --preload
 claude mcp add --transport http monaka https://<host>/mcp --header "Authorization: Bearer <key>"
@@ -336,13 +336,12 @@ claude mcp add --transport http monaka https://<host>/mcp --header "Authorizatio
 Main settings (environment variables): `MONAKA_MCP_MODEL`, `MONAKA_MCP_DEP_MODEL` (`none` disables `parse`),
 `MONAKA_MCP_DEVICE`, `MONAKA_MCP_DICTIONARIES` (allowed dictionaries), `MONAKA_MCP_MAX_CHARS` (5000),
 `MONAKA_MCP_MAX_SENTENCES` (100), `MONAKA_MCP_MAX_SENTENCE_CHARS` (300), `MONAKA_MCP_TIMEOUT` (60 sec) and
-`MONAKA_MCP_API_KEYS` (if set, HTTP requests need `Authorization: Bearer <key>` or `X-API-Key: <key>`).
+`MONAKA_MCP_API_KEYS` (HTTP requests send `Authorization: Bearer <key>` or `X-API-Key: <key>`).
+For per-user sign-in from Claude connectors, set `MONAKA_MCP_OAUTH_ISSUER` (an OpenID Connect issuer such as an Auth0 tenant)
+and `MONAKA_MCP_RESOURCE_URL` (`https://<host>/mcp`): the server then accepts the issuer's JWT access tokens and serves
+the OAuth protected resource metadata at `/.well-known/oauth-protected-resource`.
+HTTP requests are rate limited per caller (`MONAKA_MCP_RATE_LIMIT`, 120/min) and per IP for failed authentication (`MONAKA_MCP_AUTH_FAIL_LIMIT`, 10/min).
 See `docs/source/06_mcp.rst` for details.
-
-A `Dockerfile` for Cloud Run (CPU, ONNX int8 models, modern Japanese dictionary only) is included:
-```sh
-gcloud builds submit --tag asia-northeast1-docker.pkg.dev/<project>/monaka/monaka-mcp
-```
 
 ## Model download
 

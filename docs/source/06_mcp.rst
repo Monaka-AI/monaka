@@ -129,12 +129,12 @@ Claude Desktop から使う (ローカル)
       }
     }
 
-HTTP で公開する (Cloud Run など)
-----------------------------------
+HTTP で公開する
+-----------------
 
 ``--transport streamable-http`` で、Streamable HTTP のサーバーとして動きます。
 エンドポイントは ``/mcp`` 、ポートは ``--port`` (既定は環境変数 ``PORT`` 、なければ 8000) です。
-Cloud Run で複数のインスタンスに振り分けられても動くよう、セッションを持たない (stateless) モードで動かします。
+複数のインスタンスに振り分けられても動くよう、セッションを持たない (stateless) モードで動かします。
 
 .. code-block:: sh
 
@@ -147,21 +147,48 @@ onnxruntime がインストールされていれば (``pip install "monaka[mcp,d
 書き出したモデル(:ref:`onnx`) ``bccwj_core_bigbird_onnx_int8`` と ``dep_bccwj_bert_attn_onnx_int8`` を使います。
 CPU では PyTorch のモデルより約5倍速くなります。
 
-Cloud Run 用の ``Dockerfile`` がリポジトリにあります。CPU 版の PyTorch・onnxruntime、ONNX (int8) モデル、
-現代語の UniDic (``gendai``) をイメージに含め、実行時は外部にアクセスしません
-(古典語の辞書は含めず、 ``MONAKA_MCP_DICTIONARIES=gendai`` で現代語だけを許可しています)。
-
-.. code-block:: sh
-
-    gcloud builds submit --tag asia-northeast1-docker.pkg.dev/<プロジェクト>/monaka/monaka-mcp
-    gcloud run deploy monaka-mcp --image asia-northeast1-docker.pkg.dev/<プロジェクト>/monaka/monaka-mcp \
-        --region asia-northeast1 --cpu 2 --memory 4Gi --set-env-vars MONAKA_MCP_API_KEYS=<APIキー>
-
 クライアントからは、API キーをヘッダーに付けて接続します。
 
 .. code-block:: sh
 
     claude mcp add --transport http monaka https://<ホスト>/mcp --header "Authorization: Bearer <APIキー>"
+
+OAuth で認証する
+------------------
+
+Claude のカスタムコネクタなどから利用者ごとにサインインしてもらう場合は、OAuth の認可サーバーを使います。
+サーバーは MCP の認可仕様に沿った保護リソース (resource server) として動き、認可サーバーが発行した
+アクセストークン (JWT) を検証します。OpenID Connect に対応した認可サーバー (Auth0 など) が使えます。
+
+.. code-block:: sh
+
+    export MONAKA_MCP_OAUTH_ISSUER=https://<認可サーバー>/
+    export MONAKA_MCP_RESOURCE_URL=https://<ホスト>/mcp
+    monaka_mcp --transport streamable-http --host 0.0.0.0 --preload
+
+* ``/.well-known/oauth-protected-resource`` (と ``/.well-known/oauth-protected-resource/mcp``) で、
+  保護リソースメタデータ (RFC 9728) を返します。クライアントはここから認可サーバーを見つけます。
+* 未認証のリクエストには 401 と ``WWW-Authenticate: Bearer resource_metadata="..."`` を返します。
+* トークンの署名鍵は issuer の ``.well-known/openid-configuration`` にある ``jwks_uri`` から取得してキャッシュし、
+  issuer・audience・有効期限を確認します。
+* API キー (``MONAKA_MCP_API_KEYS``) と併用できます。どちらかで認証できればよく、
+  バッチ処理や開発用には API キーを使えます。
+* 認証された利用者は :py:func:`monaka.mcpserver.current_principal` で取得でき、
+  :py:func:`monaka.mcpserver.record_usage` にも渡されます (OAuth ではトークンの ``sub``)。
+
+回数制限
+^^^^^^^^
+
+HTTP で公開する場合は、回数制限がかかります (``streamable-http`` のみ)。
+
+* 呼び出し元ごとに、1分あたり ``MONAKA_MCP_RATE_LIMIT`` 回 (既定: 120) までリクエストを受け付けます。
+  呼び出し元は、OAuth なら利用者 (トークンの ``sub``)、API キーならキー、認証なしならクライアントの IP です。
+  MCP クライアントは1回のツール呼び出しで数回リクエストを送ることがあるため、余裕を持たせてあります。
+* API キーやトークンの総当たりを防ぐため、同じ IP からの認証の失敗が1分あたり
+  ``MONAKA_MCP_AUTH_FAIL_LIMIT`` 回 (既定: 10) を超えると、その IP からのリクエストは
+  (正しいキーでも) しばらく受け付けません。
+* 上限を超えたリクエストには ``429 Too Many Requests`` と ``Retry-After`` (秒) を返します。
+* 制限はプロセスごとにかかります。複数のプロセス (インスタンス) で動かす場合、全体ではその数だけ多く通ります。
 
 コマンドライン引数
 ===================
@@ -218,8 +245,24 @@ Cloud Run 用の ``Dockerfile`` がリポジトリにあります。CPU 版の P
    * - ``MONAKA_MCP_BATCH_SIZE``
      - 推論時のバッチサイズ (既定: 8)
    * - ``MONAKA_MCP_API_KEYS``
-     - HTTP で受け付ける API キー (カンマ区切り)。設定すると、リクエストに
-       ``Authorization: Bearer <キー>`` または ``X-API-Key: <キー>`` が必要になる
+     - HTTP で受け付ける API キー (カンマ区切り)。 ``Authorization: Bearer <キー>`` または
+       ``X-API-Key: <キー>`` で送る
+   * - ``MONAKA_MCP_OAUTH_ISSUER``
+     - OAuth 認可サーバーの issuer (例: ``https://<認可サーバー>/``)。指定するとアクセストークン (JWT) を受け付ける
+   * - ``MONAKA_MCP_RESOURCE_URL``
+     - このサーバーの公開 URL (例: ``https://<ホスト>/mcp``)。OAuth を使う場合は必須
+   * - ``MONAKA_MCP_OAUTH_AUDIENCE``
+     - アクセストークンの audience (既定: ``MONAKA_MCP_RESOURCE_URL``)
+   * - ``MONAKA_MCP_OAUTH_SCOPES``
+     - アクセストークンに必須のスコープ (カンマ区切り。既定: なし)
+   * - ``MONAKA_MCP_RATE_LIMIT``
+     - 呼び出し元 (利用者・API キー。認証なしの場合はクライアントの IP) ごとの1分あたりの最大リクエスト数
+       (既定: 120。0 で無効)
+   * - ``MONAKA_MCP_AUTH_FAIL_LIMIT``
+     - クライアントの IP ごとの1分あたりの認証失敗の上限 (既定: 10。0 で無効)
+   * - ``MONAKA_MCP_PROXY_HOPS``
+     - クライアントの IP を ``X-Forwarded-For`` の後ろから何番目で取るか (既定: 1)。
+       ``X-Forwarded-For`` を付けるプロキシを何段経由するかに合わせる
    * - ``MONAKA_MODEL_DIR`` / ``MONAKA_DIC_DIR``
      - モデル置き場・辞書置き場 (monaka 共通)
 
@@ -230,6 +273,7 @@ Cloud Run 用の ``Dockerfile`` がリポジトリにあります。CPU 版の P
 制限事項
 =========
 
-* OAuth による認可、利用量 (文数) の計測、課金には、まだ対応していません。
+* API キーか OAuth のどちらも設定しない場合、HTTP でも認証なしで呼び出せます。
+* 利用量 (文数) の計測と課金には、まだ対応していません。
   利用量の計測は :py:func:`monaka.mcpserver.record_usage` に追加する予定です。
 * ``mcp`` パッケージの 1.x と 2.x の両方で動きます。

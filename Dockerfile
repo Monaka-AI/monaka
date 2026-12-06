@@ -1,10 +1,4 @@
-# Monaka MCP サーバー (Cloud Run 向け、CPU / ONNX int8)
-#
-# ビルド (Cloud Build。x86_64 でビルドされる):
-#   gcloud builds submit --tag asia-northeast1-docker.pkg.dev/<PROJECT>/monaka/monaka-mcp
-# ローカル:
-#   docker build --platform linux/amd64 -t monaka-mcp .
-#   docker run -p 8080:8080 monaka-mcp
+# Monaka MCP サーバー (CPU / ONNX int8)
 #
 # モデル (ONNX int8) ・現代語 UniDic・Hugging Face のトークナイザはビルド時に取得してイメージに含める。
 # 実行時は外部にアクセスしない (コールドスタートを短くするため)。
