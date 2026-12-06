@@ -534,3 +534,39 @@ tensorboard --logdir [output_dir]/tb
 }
 
 ```
+
+[Structure Modeling Approach for UD Parsing of Historical Modern Japanese](https://aclanthology.org/2025.xllm-1.12/) (Ozaki et al., XLLM 2025)
+
+```bibtex
+@inproceedings{ozaki-etal-2025-structure,
+    title = "Structure Modeling Approach for {UD} Parsing of Historical {M}odern {J}apanese",
+    author = "Ozaki, Hiroaki  and
+      Omura, Mai  and
+      Komiya, Kanako  and
+      Asahara, Masayuki  and
+      Ogiso, Toshinobu",
+    editor = "Fei, Hao  and
+      Tu, Kewei  and
+      Zhang, Yuhui  and
+      Hu, Xiang  and
+      Han, Wenjuan  and
+      Jia, Zixia  and
+      Zheng, Zilong  and
+      Cao, Yixin  and
+      Zhang, Meishan  and
+      Lu, Wei  and
+      Siddharth, N.  and
+      {\O}vrelid, Lilja  and
+      Xue, Nianwen  and
+      Zhang, Yue",
+    booktitle = "Proceedings of the 1st Joint Workshop on Large Language Models and Structure Modeling ({XLLM} 2025)",
+    month = aug,
+    year = "2025",
+    address = "Vienna, Austria",
+    publisher = "Association for Computational Linguistics",
+    url = "https://aclanthology.org/2025.xllm-1.12/",
+    doi = "10.18653/v1/2025.xllm-1.12",
+    pages = "106--114",
+    ISBN = "979-8-89176-286-2"
+}
+```
