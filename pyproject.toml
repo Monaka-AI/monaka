@@ -40,6 +40,8 @@ dependencies = [
 dep = ["ufal.chu_liu_edmonds"]
 # MCP サーバー (monaka_mcp)
 mcp = ["mcp>=1.30", "uvicorn"]  # CVE-2025-66416 (DNS リバインディング対策が既定で無効) 対策
+# ONNX Runtime による推論と、ONNX への書き出し (monaka export-onnx)
+onnx = ["onnxruntime", "onnx"]
 # モデル学習 (monaka_train)
 train = ["tensorboard", "tqdm"]
 # ドキュメントのビルド

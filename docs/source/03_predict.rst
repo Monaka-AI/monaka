@@ -232,6 +232,59 @@ MCP サーバーの ``--dep-model``)。係り先は各モデルの確率の平�
     monaka parse bccwj_core_bigbird 今日はいい天気ですね \
         --dep-model ~/.cache/monaka/dep_bccwj_bert_attn/sd_0,~/.cache/monaka/dep_bccwj_bert_attn/sd_1
 
+.. _onnx:
+
+ONNX (int8) による高速化
+-------------------------
+
+モデルを ONNX に書き出して int8 に量子化すると、CPU での解析を速くできます。
+``onnx`` extra が必要です(``pip install "monaka[onnx]"``)。
+
+.. code-block:: sh
+
+    # 長単位・文節解析モデル (3モデルのアンサンブルを1つのファイルに書き出す)
+    monaka export-onnx bccwj_core_bigbird ~/.cache/monaka/bccwj_core_bigbird_onnx_int8 --int8
+    # 係り受け解析モデル
+    monaka export-onnx dep_bccwj_bert_attn ~/.cache/monaka/dep_bccwj_bert_attn_onnx_int8 --int8 --dep
+
+    # 書き出したフォルダは、モデル名としてそのまま指定できる
+    monaka parse bccwj_core_bigbird_onnx_int8 今日はいい天気ですね --dep-model dep_bccwj_bert_attn_onnx_int8
+
+アンサンブルの全モデルが1つの ``model.onnx`` に入り、フォルダ内に ``model.onnx`` があれば
+torch の代わりに ONNX Runtime で推論します(DSL や MCP サーバーでも同じです)。
+``--int8`` を付けない場合は fp32 のまま書き出します。
+書き出しの際、例文を使って、書き出した ONNX モデル(量子化前)を ONNX Runtime で動かした出力が元のモデルと一致することを確かめます。
+
+現代語の50文で比べた結果は以下の通りです(Apple M2、2スレッド、1文ずつ解析)。
+一致率は元の torch のモデルとの比較で、正解データに対する精度ではありません。
+
+.. list-table::
+   :header-rows: 1
+
+   * - 
+     - 1文あたりの時間 (長単位・文節 + 係り受け)
+     - ファイルの大きさ (長単位・文節 / 係り受け)
+     - torch との一致
+   * - torch
+     - 1.06 秒 (0.48 + 0.58)
+     - 
+     - 
+   * - ONNX fp32
+     - 0.65 秒 (0.25 + 0.40)
+     - 1.3 GB / 1.3 GB
+     - すべて一致
+   * - ONNX int8
+     - 0.22 秒 (0.09 + 0.12)
+     - 563 MB / 628 MB
+     - 長単位・文節はすべて一致、係り先は 318 中 317 が一致
+
+ONNX Runtime のスレッド数は環境変数 ``MONAKA_ONNX_THREADS`` で指定できます(未指定時は CPU のコア数)。
+
+.. note::
+
+    BigBird のモデルは、通常の attention で書き出します。torch でも入力が 704 サブワード以下の場合は
+    通常の attention になるため結果は同じですが、それより長い入力では結果が変わる可能性があります。
+
 .. _parse:
 
 文の解析 (parse)

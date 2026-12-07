@@ -143,6 +143,13 @@ Cloud Run で複数のインスタンスに振り分けられても動くよう�
 
 ``--preload`` を付けると、起動時にモデルを読み込みます (最初のリクエストが遅くならないようにするため)。
 
+CPU で公開する場合は、ONNX (int8) に書き出したモデル(:ref:`onnx`)を使うと解析が速くなります。
+
+.. code-block:: sh
+
+    monaka_mcp --transport streamable-http --host 0.0.0.0 \
+        --model bccwj_core_bigbird_onnx_int8 --dep-model dep_bccwj_bert_attn_onnx_int8 --preload
+
 クライアントからは、API キーをヘッダーに付けて接続します。
 
 .. code-block:: sh

@@ -26,6 +26,7 @@ pip install git+https://github.com/Monaka-AI/monaka.git
 | extra | 用途 |
 |-------|------|
 | `dep` | 文節係り受け解析 (`ufal.chu_liu_edmonds`) |
+| `onnx` | ONNX Runtime による推論と `monaka export-onnx` |
 | `mcp` | MCP サーバー `monaka_mcp` (Python 3.11 以降) |
 | `train` | `monaka_train` によるモデルの学習 |
 | `doc` | ドキュメントのビルド |
@@ -384,6 +385,19 @@ monaka parse bccwj_core_bigbird_cv0,bccwj_core_bigbird_cv1 今日はいい天気
 monaka predict bccwj_core_bigbird input.jsonl --device 0
 ```
 `predict` の入力は、各行に `"sentence"` フィールドを持つ JSON-L ファイルです。
+
+### ONNX (int8) による CPU での高速な推論
+モデルを ONNX に書き出して int8 に量子化すると、CPU での推論が速くなります (`onnx` extra が必要: `pip install "monaka[onnx]"`)。
+アンサンブルのメンバーはまとめて 1 つの `model.onnx` に書き出され、出力先のフォルダはモデル名として使えます:
+```sh
+monaka export-onnx bccwj_core_bigbird ~/.cache/monaka/bccwj_core_bigbird_onnx_int8 --int8
+monaka export-onnx dep_bccwj_bert_attn ~/.cache/monaka/dep_bccwj_bert_attn_onnx_int8 --int8 --dep
+monaka parse bccwj_core_bigbird_onnx_int8 今日はいい天気ですね --dep-model dep_bccwj_bert_attn_onnx_int8
+```
+現代語 50 文 (Apple M2、2 スレッド) で、長単位・文節解析と係り受け解析は int8 の ONNX で 1 文あたり約 0.22 秒でした
+(PyTorch では約 1.06 秒)。長単位・文節の結果は同じで、係り先は 318 中 317 が一致しました。
+`MONAKA_ONNX_THREADS` で ONNX Runtime のスレッド数を指定できます。
+BigBird のモデルは full attention で書き出すため、704 サブワードを超える入力では PyTorch と結果が異なることがあります。
 
 ## 評価
 

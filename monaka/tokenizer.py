@@ -75,6 +75,26 @@ class Tokenizer(Registrable):
         return tokens
     
 
+_TOKENIZER_CACHE: Dict = dict()
+
+
+def get_tokenizer(_tokenizer_name: str, **config) -> Tokenizer:
+    """トークナイザを作る (同じ名前・設定のものは使い回す)
+
+    推論ではデータセットを呼び出しごとに作るため、そのたびにトークナイザを作ると
+    Hugging Face Hub への問い合わせなどで1回あたり1秒以上かかる。トークナイザは作成後に状態を持たないので、
+    プロセス内で共有する。
+
+    Args:
+        _tokenizer_name (str): トークナイザの登録名 (``Tokenizer.by_name`` に渡す名前)
+        **config: トークナイザの引数 (``name`` などを含んでよい)
+    """
+    key = (_tokenizer_name, json.dumps(config, sort_keys=True, ensure_ascii=False, default=str))
+    if key not in _TOKENIZER_CACHE:
+        _TOKENIZER_CACHE[key] = Tokenizer.by_name(_tokenizer_name)(**config)
+    return _TOKENIZER_CACHE[key]
+
+
 @Tokenizer.register("auto")
 class AutoLMTokenizer(Tokenizer):
     """TransformersのAutoTokenizerで呼び出せるトークナイザー
