@@ -18,6 +18,7 @@
 
 ローカルインストール時は ``python monaka/cli.py`` が ``monaka_cli`` に当たります。
 以前のバージョンの ``monaka download`` などのサブコマンドは、 ``monaka`` に指定しても ``monaka_cli`` に渡されます。
+各コマンドのオプションの一覧は :ref:`cli-reference` を参照してください。
 
 解析の流れは以下の通りです。
 
@@ -267,7 +268,7 @@ ONNX (int8) による高速化
 
 アンサンブルの全モデルが1つの ``model.onnx`` に入り、フォルダ内に ``model.onnx`` があれば
 torch の代わりに ONNX Runtime で推論します(DSL や MCP サーバーでも同じです)。
-``--int8`` を付けない場合は fp32 のまま書き出します。
+``--int8`` を付けない場合は fp32 のまま書き出します(オプションは :ref:`cli-export-onnx`)。
 書き出しの際、例文を使って、書き出した ONNX モデル(量子化前)を ONNX Runtime で動かした出力が元のモデルと一致することを確かめます。
 
 現代語の50文で比べた結果は以下の通りです(Apple M2、2スレッド、1文ずつ解析)。
@@ -358,10 +359,12 @@ ONNX Runtime のスレッド数は環境変数 ``MONAKA_ONNX_THREADS`` で指定
     monaka input.txt --output-format mecab > output.txt
     monaka input1.txt input2.txt -f bunsetsu-split > output.txt
 
+.. _predict-jsonl:
+
 JSON-L ファイルの解析 (predict)
 ================================
 
-``monaka_cli predict`` は、各行に ``sentence`` フィールドを持つ JSON-L ファイルを解析します。
+``monaka_cli predict`` は、各行に ``sentence`` フィールドを持つ JSON-L ファイルを解析します(オプションは :ref:`cli-predict`)。
 
 .. code-block:: json
 
@@ -507,7 +510,7 @@ cabocha2ud に渡す長単位の素性のうち、活用型・活用形は長単
     簡易な CoNLL-U 形式(``ud``)で使う文節の主辞は、品詞から決めます(文節内の最後の内容語。助詞・助動詞・補助記号・接尾辞は除き、
     非自立可能の語よりそれ以外の語を優先)。
 
-すでに文節に区切られたデータ(1行1文の JSON)を係り受け解析する場合は ``monaka_cli predict-dep`` を使います。
+すでに文節に区切られたデータ(1行1文の JSON)を係り受け解析する場合は ``monaka_cli predict-dep`` を使います(オプションは :ref:`cli-predict-dep`)。
 各行には短単位(``tokens``)、短単位品詞(``pos``)、各短単位の文節番号(``bid``)、文節(``bunsetsu``)が必要です。
 短単位品詞は UniDic の品詞と活用型をつなげたもの(例: ``動詞-一般-五段-マ行``)です。
 
@@ -583,6 +586,8 @@ MeCab 形式のフォーマット指定
     です,助動詞,*,*,助動詞,I
     ね,助詞,終助詞,*,助詞-終助詞,I
 
+.. _parse-options:
+
 主なオプション
 ================
 
@@ -627,7 +632,7 @@ MeCab 形式のフォーマット指定
      -
      - ``mecab`` 形式での、語・未知語・文頭・文末の出力フォーマット
 
-すべてのオプションは ``monaka --help`` (``monaka_cli parse --help``)で確認できます。
+すべてのオプションは ``monaka --help`` (``monaka_cli parse --help``)もしくは :ref:`cli-monaka` で確認できます。
 ``monaka --version`` でバージョンを表示します。
 
 Python からの利用
@@ -658,10 +663,12 @@ Python からの利用
 置き場所の決定には :py:func:`~monaka.predictor.get_dic_dir` 、 :py:func:`~monaka.predictor.get_model_dir` 、
 辞書名から辞書フォルダへの変換には :py:func:`~monaka.predictor.resolve_dic` が使えます。
 
+.. _web-server:
+
 Web サーバでの利用
 ===================
 
-``monaka_server`` で解析用の Web サーバを起動し、HTTP の POST で解析することもできます。
+``monaka_server`` で解析用の Web サーバを起動し、HTTP の POST で解析することもできます(オプションは :ref:`cli-monaka-server` 、クライアントは :ref:`cli-request`)。
 
 .. code-block:: sh
 

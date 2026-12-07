@@ -224,6 +224,7 @@ Python 3.11 以上が必要です。係り受け解析も試すため、extras �
 * 独自の処理をパイプラインに加える: :ref:`dsl-custom`
 * 自分のデータでモデルを学習する: :doc:`02_train`
 * Claude などの AI から Monaka を使う(MCP サーバー): :doc:`06_mcp`
+* すべてのコマンドとオプション: :ref:`cli-reference`
 * Python API の一覧: :doc:`modules`
 
 目次
@@ -239,5 +240,6 @@ Python 3.11 以上が必要です。係り受け解析も試すため、extras �
    ./04_dsl
    ./07_evaluation
    ./06_mcp
+   ./08_cli
    ./modules.rst
 
