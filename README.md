@@ -38,11 +38,31 @@ pip install "monaka[dep,train]"
 `monaka` parses sentences (like the `ginza` command of GiNZA). Without options it uses the modern Japanese ONNX (int8) model
 `bccwj_core_bigbird_onnx_int8` and the UniDic dictionary `gendai`, both downloaded automatically on first use:
 ```sh
-monaka 今日はいい天気ですね                      # JSON
+monaka 今日はいい天気ですね                      # MeCab format with LUW / Bunsetsu boundaries (last 2 columns)
 monaka input.txt -f bunsetsu-split               # files (one sentence per line); stdin if no input is given
-echo 今日はいい天気ですね | monaka --dep -f conllu   # Bunsetsu dependency (dep_bccwj_bert_attn_onnx_int8) and UD
+monaka 子供が図書館で借りた本を読んでいる --dep     # Bunsetsu dependency tree like CaboCha (dep_bccwj_bert_attn_onnx_int8)
+echo 今日はいい天気ですね | monaka --dep -f conllu   # UD (CoNLL-U)
 monaka 今は昔竹取の翁といふものありけり -m heian_all_bigbird -d wabun   # another model and dictionary
 ```
+```text
+$ monaka 今日はいい天気ですね
+今日	キョー	キョウ	今日	名詞-普通名詞-副詞可能	*	*	*	B	B
+は	ワ	ハ	は	助詞-係助詞	*	*	*	B	I
+いい	イー	ヨイ	良い	形容詞-非自立可能	形容詞	連体形-一般	*	B	B
+天気	テンキ	テンキ	天気	名詞-普通名詞-一般	*	*	*	B	B
+です	デス	デス	です	助動詞	助動詞-デス	終止形-一般	*	B	I
+ね	ネ	ネ	ね	助詞-終助詞	*	*	*	B	I
+EOS
+$ monaka 子供が図書館で借りた本を読んでいる --dep
+子供が-------D
+図書館で-D   |
+    借りた-D |
+        本を-D
+    読んでいる
+EOS
+```
+The columns of the MeCab format are surface, pronunciation, lemma reading, lemma, POS, conjugation type, conjugation form,
+initial sound change type, LUW boundary and Bunsetsu boundary (`B` marks the beginning).
 Other tasks (downloading dictionaries and models, listing models, parsing JSON-L files, exporting to ONNX, evaluation, ...)
 are subcommands of `monaka_cli` (e.g. `monaka_cli download wabun`, `monaka_cli models`).
 `monaka_cli parse {model} ...` is the previous form of `monaka -m {model} ...`.
@@ -97,9 +117,9 @@ monaka -m {model} 今は昔竹取の翁といふものありけり --dic wabun
 `--dic` accepts either a dictionary name in the dictionary directory or a path to a dictionary directory.
 Dictionaries and models that were installed in `monaka/resource` (the default of earlier versions) are still found.
 
-Then, call the `monaka` command (`-m` can be omitted to use the default model):
+Then, call the `monaka` command (`-m` can be omitted to use the default model; `-f jsonl` outputs JSON):
 ```sh
-monaka -m {model} 今日はいい天気ですね
+monaka -m {model} 今日はいい天気ですね -f jsonl
 ```
 
 `{model}` is either a model name (e.g. `bccwj_core_bigbird`) or a path to a model directory.
@@ -185,7 +205,8 @@ monaka -m {model} 今日はいい天気ですね --output-format mecab --node-fo
 ### Bunsetsu dependency parsing
 
 Add `--dep-model` to parse Bunsetsu dependencies after LUW and Bunsetsu analysis (requires the `dep` extra: `pip install "monaka[dep]"`).
-The dependency model (about 2GB) is downloaded automatically. Output formats are `jsonl` (default), `cabocha`, `conllu`, `ud` and `excabocha`.
+The dependency model (about 2GB) is downloaded automatically (`--dep` uses the ONNX model `dep_bccwj_bert_attn_onnx_int8`, about 560MB).
+Output formats are `tree` (default of `monaka`; a dependency tree like `cabocha -f0`), `jsonl` (default of `monaka_cli parse`), `cabocha`, `conllu`, `ud` and `excabocha`.
 ```sh
 monaka -m {model} 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format cabocha
 

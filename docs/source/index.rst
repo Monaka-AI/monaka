@@ -58,7 +58,7 @@ Python 3.10 以上が必要です。係り受け解析も試すため、extras �
 
 ``monaka`` コマンドに文を渡します。モデルを指定しない場合は、現代語の ONNX (int8) モデル
 ``bccwj_core_bigbird_onnx_int8`` (約 560MB、初回に自動でダウンロード)を使います。
-``-f`` ( ``--output-format`` )で出力形式を選べます(既定は JSON)。
+``-f`` ( ``--output-format`` )で出力形式を選べます(既定は、長単位境界・文節境界の列を付けた MeCab 形式)。
 
 .. code-block:: sh
 
@@ -75,7 +75,7 @@ Python 3.10 以上が必要です。係り受け解析も試すため、extras �
     monaka input.txt -f bunsetsu-split > output.txt
     cat input.txt | monaka -f bunsetsu-split
 
-* ``monaka`` コマンドのオプション: :ref:`parse`
+* ``monaka`` コマンドの既定の出力(MeCab 形式)とオプション: :ref:`parse`
 * 出力形式の一覧(JSON、MeCab 形式、CSV、CaboCha 形式など): :ref:`output-formats` 、 :ref:`mecab-format`
 * ``-m`` で別のモデルを使えます。PyTorch のモデル(GPU を使う場合など)や 3 つのモデルのアンサンブル ``bccwj_core_bigbird``: :ref:`ensemble` 、 :ref:`onnx`
 
@@ -148,6 +148,19 @@ Python 3.10 以上が必要です。係り受け解析も試すため、extras �
     ...
 
 コマンドラインでは ``--dep`` を付けます(モデルは ``dep_bccwj_bert_attn_onnx_int8`` 。 ``--dep-model`` で変更可)。
+既定では、CaboCha の係り受け表示と同じ形の木で文節の係り受けを表示します。
+
+.. code-block:: sh
+
+    monaka 国立国語研究所で日本語を研究している --dep
+
+.. code-block:: text
+
+    国立国語研究所で---D
+              日本語を-D
+            研究している
+    EOS
+
 ``-f conllu`` で UD 形式(CoNLL-U)、 ``--ud-unit luw`` で長単位の UD を出力します。
 
 .. code-block:: sh
