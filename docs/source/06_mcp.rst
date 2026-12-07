@@ -156,8 +156,12 @@ CPU で公開する場合は、ONNX (int8) に書き出したモデル(:ref:`onn
 
     claude mcp add --transport http monaka https://<ホスト>/mcp --header "Authorization: Bearer <APIキー>"
 
+.. _mcp-args:
+
 コマンドライン引数
 ===================
+
+他のコマンドのオプションは :ref:`cli-reference` を参照してください。
 
 .. list-table::
    :header-rows: 1
@@ -180,6 +184,8 @@ CPU で公開する場合は、ONNX (int8) に書き出したモデル(:ref:`onn
      - モデル置き場・辞書置き場 (:ref:`data-dirs` を参照)
    * - ``--preload``
      - 起動時にモデルを読み込む
+
+.. _mcp-env:
 
 環境変数
 =========
