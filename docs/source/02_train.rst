@@ -2,7 +2,7 @@
 ##############
 
 Monaka の解析モデルを学習する方法を説明します。学習は ``monaka_train`` コマンド
-(ローカルインストール時は ``python monaka/train_cli.py``)で行います。
+(ローカルインストール時は ``python monaka/train_cli.py``)で行います。サブコマンドの一覧は :ref:`cli-monaka-train` を参照してください。
 
 学習には追加のパッケージが必要です。pip でインストールする場合は extras の ``train`` を指定してください
 (学習した文節係り受けモデルで解析する場合は ``dep`` も指定します)。
@@ -22,7 +22,7 @@ Monaka の解析モデルを学習する方法を説明します。学習は ``m
 長単位・文節境界モデル
 =======================
 
-``monaka parse`` などで使う、長単位の境界・品詞と文節境界を推定するモデルです。
+``monaka`` などで使う、長単位の境界・品詞と文節境界を推定するモデルです。
 
 データセットの形式
 -------------------
@@ -55,6 +55,8 @@ Monaka の解析モデルを学習する方法を説明します。学習は ``m
 ``labels`` は、短単位ごとに「文節境界(``B`` / ``I``)」「長単位境界(``B`` / ``I``)」「長単位品詞」を
 この順につないだものです(:py:class:`~monaka.predictor.LUWChunkDecoder` の形式)。
 
+.. _train-ud2jsonl:
+
 UD Japanese のデータからの変換
 -------------------------------
 
@@ -83,6 +85,8 @@ UD Japanese の CoNLL-U ファイルは、 ``ud2jsonl`` で上記の形式に変
    * - comainu
      - 文節境界 + 長単位境界(+ 短単位品詞が長単位品詞に含まれる場合は ``a``)
 
+.. _train-vocab:
+
 ラベル・品詞辞書の作成
 -----------------------
 
@@ -93,6 +97,8 @@ UD Japanese の CoNLL-U ファイルは、 ``ud2jsonl`` で上記の形式に変
     monaka_train create-vocab vocab ja_gsd-ud-train.jsonl ja_gsd-ud-dev.jsonl ja_gsd-ud-test.jsonl
 
 出力先(この例では ``vocab``)に ``labels.json`` 、 ``pos.json`` 、 ``rels.json`` が作られます。
+
+.. _train-split:
 
 データの分割(交差検定)
 -------------------------
@@ -171,6 +177,8 @@ UD Japanese の CoNLL-U ファイルは、 ``ud2jsonl`` で上記の形式に変
 ``config/`` には、BCCWJ や各時代のデータ向けの設定例(``luw_chunk_bccwj.json`` 、
 ``luw_chunk_heian_pooling.json`` など)もあります。
 
+.. _train-run:
+
 学習の実行
 -----------
 
@@ -197,6 +205,8 @@ UD Japanese の CoNLL-U ファイルは、 ``ud2jsonl`` で上記の形式に変
 .. code-block:: sh
 
     monaka_train train-cv --device 0 --data-dir split config/luw_chunk_base.config.json exp/gsd_cv
+
+.. _train-results:
 
 学習結果
 ---------
@@ -229,14 +239,16 @@ UD Japanese の CoNLL-U ファイルは、 ``ud2jsonl`` で上記の形式に変
 
     monaka_train delete-old-bests exp/gsd
 
-学習したモデルを推論に使うには、出力先のフォルダのパスを ``monaka parse`` などに指定します。
+学習したモデルを推論に使うには、出力先のフォルダのパスを ``monaka`` などに指定します。
 ``train-cv`` の出力先(``cv_*`` を含むフォルダ)を指定すると、
 各分割のモデルをアンサンブルして解析します(:doc:`03_predict` を参照)。
 
 .. code-block:: sh
 
-    monaka parse exp/gsd 今日はいい天気ですね
-    monaka parse exp/gsd_cv 今日はいい天気ですね     # cv_0, cv_1, ... のアンサンブル
+    monaka -m exp/gsd 今日はいい天気ですね
+    monaka -m exp/gsd_cv 今日はいい天気ですね     # cv_0, cv_1, ... のアンサンブル
+
+.. _train-dep:
 
 文節係り受けモデル
 ===================
@@ -273,6 +285,8 @@ UD Japanese の CoNLL-U ファイルは、 ``ud2jsonl`` で上記の形式に変
 
 係り受けモデルは出力先に ``best.pt`` として保存され、 ``labels.json`` 、 ``rels.json`` 、 ``pos.json`` も
 同じフォルダに作られます。推論時はこのフォルダを指定します。
+
+.. _train-lemma:
 
 長単位語彙素モデル
 ===================

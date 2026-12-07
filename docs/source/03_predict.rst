@@ -2,13 +2,29 @@
 ##############
 
 学習済みモデルを用いて、テキストに長単位・文節境界を付与する方法を説明します。
-解析は ``monaka`` コマンド(ローカルインストール時は ``python monaka/cli.py``)で行います。
+コマンドは 2 つあります。
+
+.. list-table::
+   :header-rows: 1
+
+   * - コマンド
+     - 用途
+   * - ``monaka``
+     - 文やテキストファイルの解析(:ref:`parse`)。モデルと辞書を省略でき、
+       現代語の ONNX (int8) モデル ``bccwj_core_bigbird_onnx_int8`` と現代書き言葉の UniDic ``gendai`` を使います。
+   * - ``monaka_cli``
+     - 辞書・モデルのダウンロード(``download``)、モデルの一覧(``models``)、JSON-L ファイルの解析(``predict`` 、 ``predict-dep``)、
+       ONNX への書き出し(``export-onnx``)、評価など。 ``monaka_cli parse <モデル> <文>`` で、モデルを必ず指定する以前の形式の解析もできます。
+
+ローカルインストール時は ``python monaka/cli.py`` が ``monaka_cli`` に当たります。
+以前のバージョンの ``monaka download`` などのサブコマンドは、 ``monaka`` に指定しても ``monaka_cli`` に渡されます。
+各コマンドのオプションの一覧は :ref:`cli-reference` を参照してください。
 
 解析の流れは以下の通りです。
 
-#. 短単位解析用の UniDic 辞書をダウンロードする
+#. 短単位解析用の UniDic 辞書をダウンロードする(省略可。 ``monaka`` では初回の解析時に自動でダウンロードされます)
 #. 学習済みモデルをダウンロードする(省略可。初回の解析時に自動でダウンロードされます)
-#. ``monaka parse`` もしくは ``monaka predict`` で解析する
+#. ``monaka`` もしくは ``monaka_cli predict`` で解析する
 
 準備
 ================
@@ -23,7 +39,7 @@ Monaka は MeCab と UniDic で短単位解析を行い、その結果に対し�
 
 .. code-block:: sh
 
-    monaka download gendai
+    monaka_cli download gendai
 
 主な辞書名は以下の通りです(``x/y`` は ``y`` でも指定可能なことを表します)。
 
@@ -74,7 +90,7 @@ MeCab 用の UniDic が既に環境にインストールされている場合は
 
 .. code-block:: sh
 
-    monaka parse bccwj_core_bigbird 今日はいい天気ですね --dic /usr/local/lib/mecab/dic/unidic
+    monaka -m bccwj_core_bigbird 今日はいい天気ですね --dic /usr/local/lib/mecab/dic/unidic
 
 複数の UniDic を置いている辞書フォルダがある場合は、そのフォルダを辞書置き場に指定すると、
 ``--dic`` には辞書名(フォルダ名)だけを指定すれば済みます。
@@ -82,7 +98,7 @@ MeCab 用の UniDic が既に環境にインストールされている場合は
 .. code-block:: sh
 
     export MONAKA_DIC_DIR=/usr/local/lib/mecab/dic
-    monaka parse bccwj_core_bigbird 今日はいい天気ですね --dic unidic
+    monaka -m bccwj_core_bigbird 今日はいい天気ですね --dic unidic
 
 .. _model-download:
 
@@ -90,22 +106,22 @@ MeCab 用の UniDic が既に環境にインストールされている場合は
 -----------------------------
 
 学習済みモデルは https://github.com/Monaka-AI/datastore で公開されています。
-利用可能なモデルとインストール状況は ``monaka models`` で確認できます。
+利用可能なモデルとインストール状況は ``monaka_cli models`` で確認できます。
 
 .. code-block:: sh
 
-    monaka models
+    monaka_cli models
 
-モデルを事前にダウンロードする場合は、``monaka download`` にモデル名を指定します。
+モデルを事前にダウンロードする場合は、``monaka_cli download`` にモデル名を指定します。
 モデルは ``<モデル置き場>/<モデル名>`` に保存されます(モデル置き場はデフォルトでは ``~/.cache/monaka`` 。
 :ref:`data-dirs` を参照)。
 既にインストール済みのモデルを取得し直す場合は ``--force`` を付けてください。
 
 .. code-block:: sh
 
-    monaka download bccwj_core_bigbird
+    monaka_cli download bccwj_core_bigbird
 
-なお、``monaka parse`` や ``monaka predict`` でインストールされていないモデル名を指定した場合は、
+なお、``monaka`` や ``monaka_cli predict`` でインストールされていないモデル名を指定した場合は、
 自動でダウンロードされるため、この手順は省略できます。
 
 主なモデルは以下の通りです。最新の一覧は上記リポジトリを参照してください。
@@ -170,8 +186,8 @@ UniDic 辞書と解析モデルの置き場所は、それぞれ環境変数か�
      - ``MONAKA_MODEL_DIR``
      - ``~/.cache/monaka``
 
-``monaka download`` はそれぞれの置き場所に保存し、 ``monaka parse`` 、 ``monaka predict`` 、
-``monaka models`` 、 ``monaka_server`` はそれぞれの置き場所から辞書・モデルを探します。
+``monaka_cli download`` はそれぞれの置き場所に保存し、 ``monaka`` 、 ``monaka_cli predict`` 、
+``monaka_cli models`` 、 ``monaka_server`` はそれぞれの置き場所から辞書・モデルを探します。
 
 .. code-block:: sh
 
@@ -179,11 +195,11 @@ UniDic 辞書と解析モデルの置き場所は、それぞれ環境変数か�
     export MONAKA_DIC_DIR=/usr/local/lib/mecab/dic
     export MONAKA_MODEL_DIR=~/monaka_models
 
-    monaka download wabun                  # -> /usr/local/lib/mecab/dic/wabun
-    monaka download bccwj_core_bigbird     # -> ~/monaka_models/bccwj_core_bigbird_cv0 ...
+    monaka_cli download wabun                  # -> /usr/local/lib/mecab/dic/wabun
+    monaka_cli download bccwj_core_bigbird     # -> ~/monaka_models/bccwj_core_bigbird_cv0 ...
 
     # 一時的に別の場所を使う場合はオプションで指定
-    monaka parse bccwj_core_bigbird 今は昔竹取の翁といふものありけり --dic wabun --model-dir /data/models
+    monaka -m bccwj_core_bigbird 今は昔竹取の翁といふものありけり --dic wabun --model-dir /data/models
 
 以前のバージョンでデフォルトだった ``monaka/resource`` (パッケージ内のフォルダ)にインストールした辞書・モデルも、
 そのまま使えます(置き場所に見つからない場合は ``monaka/resource`` も探します)。
@@ -194,7 +210,7 @@ UniDic 辞書と解析モデルの置き場所は、それぞれ環境変数か�
 モデルの指定方法
 ================
 
-``monaka parse`` 、 ``monaka predict`` の第1引数(``MODEL``)には、以下のいずれかを指定します。
+``monaka`` 、 ``monaka_cli predict`` の第1引数(``MODEL``)には、以下のいずれかを指定します。
 
 * モデル名(例: ``bccwj_core_bigbird``)。未インストールの場合は自動でダウンロードされます。
 * 学習済みモデルのフォルダへのパス(``monaka_train`` で学習したモデルなど)。
@@ -212,13 +228,13 @@ Monaka は複数のモデルの出力を平均するアンサンブルで解析�
 
 .. code-block:: sh
 
-    monaka parse bccwj_core_bigbird_cv0,bccwj_core_bigbird_cv1 今日はいい天気ですね
-    monaka parse /path/to/my_model,bccwj_core_bigbird_cv2 今日はいい天気ですね
+    monaka -m bccwj_core_bigbird_cv0,bccwj_core_bigbird_cv1 今日はいい天気ですね
+    monaka -m /path/to/my_model,bccwj_core_bigbird_cv2 今日はいい天気ですね
 
 アンサンブルする複数のモデルは、同じラベル体系(``labels.json``)で学習されている必要があります。
 ラベルや設定は、指定した最初のモデルのものが使われます。
 
-文節係り受け解析のモデルも、同じ方法でアンサンブルできます(``monaka predict-dep`` 、DSL の ``dependency`` コンポーネント、
+文節係り受け解析のモデルも、同じ方法でアンサンブルできます(``monaka_cli predict-dep`` 、DSL の ``dependency`` コンポーネント、
 MCP サーバーの ``--dep-model``)。係り先は各モデルの確率の平均、係り受け関係ラベルは各モデルの出力の平均から求めます。
 係り受け解析モデルでは、設定(``config.json`` の ``model_name`` と ``model_config``)と
 ラベル(``labels.json`` 、 ``rels.json`` 、 ``pos.json``)がすべてのモデルで一致している必要があり、
@@ -227,9 +243,9 @@ MCP サーバーの ``--dep-model``)。係り先は各モデルの確率の平�
 .. code-block:: sh
 
     # dep_bccwj_bert_attn は sd_0 〜 sd_2 の3モデルのアンサンブル
-    monaka parse bccwj_core_bigbird 今日はいい天気ですね --dep-model dep_bccwj_bert_attn
+    monaka -m bccwj_core_bigbird 今日はいい天気ですね --dep-model dep_bccwj_bert_attn
     # カンマ区切りで一部のモデルだけを指定する
-    monaka parse bccwj_core_bigbird 今日はいい天気ですね \
+    monaka -m bccwj_core_bigbird 今日はいい天気ですね \
         --dep-model ~/.cache/monaka/dep_bccwj_bert_attn/sd_0,~/.cache/monaka/dep_bccwj_bert_attn/sd_1
 
 .. _onnx:
@@ -243,16 +259,16 @@ ONNX (int8) による高速化
 .. code-block:: sh
 
     # 長単位・文節解析モデル (3モデルのアンサンブルを1つのファイルに書き出す)
-    monaka export-onnx bccwj_core_bigbird ~/.cache/monaka/bccwj_core_bigbird_onnx_int8 --int8
+    monaka_cli export-onnx bccwj_core_bigbird ~/.cache/monaka/bccwj_core_bigbird_onnx_int8 --int8
     # 係り受け解析モデル
-    monaka export-onnx dep_bccwj_bert_attn ~/.cache/monaka/dep_bccwj_bert_attn_onnx_int8 --int8 --dep
+    monaka_cli export-onnx dep_bccwj_bert_attn ~/.cache/monaka/dep_bccwj_bert_attn_onnx_int8 --int8 --dep
 
     # 書き出したフォルダは、モデル名としてそのまま指定できる
-    monaka parse bccwj_core_bigbird_onnx_int8 今日はいい天気ですね --dep-model dep_bccwj_bert_attn_onnx_int8
+    monaka -m bccwj_core_bigbird_onnx_int8 今日はいい天気ですね --dep-model dep_bccwj_bert_attn_onnx_int8
 
 アンサンブルの全モデルが1つの ``model.onnx`` に入り、フォルダ内に ``model.onnx`` があれば
 torch の代わりに ONNX Runtime で推論します(DSL や MCP サーバーでも同じです)。
-``--int8`` を付けない場合は fp32 のまま書き出します。
+``--int8`` を付けない場合は fp32 のまま書き出します(オプションは :ref:`cli-export-onnx`)。
 書き出しの際、例文を使って、書き出した ONNX モデル(量子化前)を ONNX Runtime で動かした出力が元のモデルと一致することを確かめます。
 
 現代語の50文で比べた結果は以下の通りです(Apple M2、2スレッド、1文ずつ解析)。
@@ -287,14 +303,40 @@ ONNX Runtime のスレッド数は環境変数 ``MONAKA_ONNX_THREADS`` で指定
 
 .. _parse:
 
-文の解析 (parse)
-=================
+文の解析 (monaka)
+==================
 
-``monaka parse`` は、コマンドラインで与えた文、もしくは1行1文のテキストファイルを解析します。
+``monaka`` は、コマンドラインで与えた文、もしくは1行1文のテキストファイルを解析します。
+文もファイルも指定しない場合は、標準入力から1行1文で読みます。
+モデルを省略すると現代語の ONNX (int8) モデル ``bccwj_core_bigbird_onnx_int8`` を、
+辞書を省略すると現代書き言葉の UniDic ``gendai`` を使い、未インストールなら初回に自動でダウンロードします。
 
 .. code-block:: sh
 
-    monaka parse bccwj_core_bigbird 今日はいい天気ですね --dic gendai
+    monaka 今日はいい天気ですね
+    echo 今日はいい天気ですね | monaka
+    monaka 今日はいい天気ですね -m bccwj_core_bigbird -d gendai     # モデル・辞書を指定する
+
+出力形式(``-f``)を省略すると、短単位ごとに1行の MeCab 形式で、長単位境界と文節境界の列を付けて出力します
+(列は ``--node-format`` で変えられます。 :ref:`mecab-format` を参照)。
+
+.. code-block:: text
+
+    今日	キョー	キョウ	今日	名詞-普通名詞-副詞可能	*	*	*	B	B
+    は	ワ	ハ	は	助詞-係助詞	*	*	*	B	I
+    いい	イー	ヨイ	良い	形容詞-非自立可能	形容詞	連体形-一般	*	B	B
+    天気	テンキ	テンキ	天気	名詞-普通名詞-一般	*	*	*	B	B
+    です	デス	デス	です	助動詞	助動詞-デス	終止形-一般	*	B	I
+    ね	ネ	ネ	ね	助詞-終助詞	*	*	*	B	I
+    EOS
+
+各行は、表層形、発音形、語彙素読み、語彙素、品詞、活用型、活用形、語頭変化型、長単位境界、文節境界(最後の 2 列。 ``B`` が長単位・文節の先頭、 ``I`` がそれ以外)です。
+
+``-f jsonl`` では JSON で出力します(``monaka_cli parse`` の既定)。
+
+.. code-block:: sh
+
+    monaka 今日はいい天気ですね -f jsonl
 
 .. code-block:: json
 
@@ -309,17 +351,20 @@ ONNX Runtime のスレッド数は環境変数 ``MONAKA_ONNX_THREADS`` で指定
 ``tokens`` と ``pos`` は短単位とその品詞、 ``luw`` は長単位品詞、 ``chunk`` は文節境界(``B`` が文節の先頭)です。
 ``luw`` が ``*`` の短単位は、直前の短単位と同じ長単位に含まれることを表します。
 
-ファイルを解析する場合は、ファイルのパスを1つだけ指定します。
+ファイルを解析する場合は、ファイルのパスを指定します(複数可)。
 ``#`` で始まる行は解析せず、そのまま出力します(メタ情報の保持などに使えます)。
 
 .. code-block:: sh
 
-    monaka parse bccwj_core_bigbird input.txt --output-format mecab > output.txt
+    monaka input.txt --output-format mecab > output.txt
+    monaka input1.txt input2.txt -f bunsetsu-split > output.txt
+
+.. _predict-jsonl:
 
 JSON-L ファイルの解析 (predict)
 ================================
 
-``monaka predict`` は、各行に ``sentence`` フィールドを持つ JSON-L ファイルを解析します。
+``monaka_cli predict`` は、各行に ``sentence`` フィールドを持つ JSON-L ファイルを解析します(オプションは :ref:`cli-predict`)。
 
 .. code-block:: json
 
@@ -328,22 +373,42 @@ JSON-L ファイルの解析 (predict)
 
 .. code-block:: sh
 
-    monaka predict bccwj_core_bigbird input.jsonl --device 0 --batch 16 > output.jsonl
+    monaka_cli predict bccwj_core_bigbird input.jsonl --device 0 --batch 16 > output.jsonl
 
-オプションは ``monaka parse`` と同じです。
+オプションは ``monaka_cli parse`` と同じです。
 
 .. _dependency-parsing:
 
 文節係り受け解析
 =================
 
-``monaka parse`` に ``--dep-model`` で係り受け解析モデルを指定すると、長単位・文節境界解析の後に
+``monaka`` に ``--dep`` を付けるか、 ``--dep-model`` で係り受け解析モデルを指定すると、長単位・文節境界解析の後に
 文節係り受け解析を行います。係り受け解析には extras の ``dep`` が必要です(``pip install "monaka[dep]"``)。
-モデル名を指定した場合、未インストールであれば自動でダウンロードされます(各モデル約2GB)。
+``--dep`` では現代語の ONNX (int8) モデル ``dep_bccwj_bert_attn_onnx_int8`` (約 560MB)を使います。
+モデル名を指定した場合、未インストールであれば自動でダウンロードされます(PyTorch のモデルは各約2GB)。
+
+``monaka`` で出力形式を省略すると、CaboCha の係り受け表示(``cabocha -f0``)と同じように、文節の係り受けを木で表示します
+(``tree`` 形式)。各文節から ``-`` をたどった ``D`` の位置にある文節が係り先です。
 
 .. code-block:: sh
 
-    monaka parse bccwj_core_bigbird 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format cabocha
+    monaka 子供が図書館で借りた本を読んでいる --dep
+
+.. code-block:: text
+
+    子供が-------D
+    図書館で-D   |
+        借りた-D |
+            本を-D
+        読んでいる
+    EOS
+
+CaboCha 形式などで出力する場合は ``-f`` で指定します。
+
+.. code-block:: sh
+
+    monaka 今日はいい天気ですね --dep --output-format cabocha
+    monaka -m bccwj_core_bigbird 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format cabocha
 
 .. code-block:: text
 
@@ -363,7 +428,7 @@ JSON-L ファイルの解析 (predict)
 
 .. code-block:: sh
 
-    monaka parse heian_all_bigbird 今は昔竹取の翁といふものありけり --dic wabun --dep-model dep_genji_bccwj_attn
+    monaka -m heian_all_bigbird 今は昔竹取の翁といふものありけり --dic wabun --dep-model dep_genji_bccwj_attn
 
 ``--dep-model`` を指定した場合の出力形式(``--output-format``)は以下の通りです。
 
@@ -374,7 +439,9 @@ JSON-L ファイルの解析 (predict)
      - 説明
    * - jsonl
      - 長単位・文節境界解析の JSON に、文節(``bunsetsu``)、文節の係り受け(``dependency``)、
-       短単位ごとのラベル(``rel``)を加えたもの。デフォルト。
+       短単位ごとのラベル(``rel``)を加えたもの。 ``monaka_cli parse`` のデフォルト。
+   * - tree
+     - CaboCha の係り受け表示(``cabocha -f0``)と同じ形式で、文節の係り受けを木で表示します。 ``monaka`` のデフォルト。
    * - cabocha
      - CaboCha 形式。文節行は ``* 文節番号 係り先D`` (根の係り先は ``-1``)
    * - conllu
@@ -389,14 +456,14 @@ JSON-L ファイルの解析 (predict)
 
 CoNLL-U 形式(``conllu``)への変換には cabocha2ud を使います。cabocha2ud は PyPI で公開されていないため、
 初めて ``conllu`` を出力するときに、動作を確認したコミットの cabocha2ud を GitHub のリポジトリから pip で自動的に
-インストールします(git が必要です)。あらかじめ ``monaka download cabocha2ud`` でインストールしておくこともできます。
+インストールします(git が必要です)。あらかじめ ``monaka_cli download cabocha2ud`` でインストールしておくこともできます。
 
 .. code-block:: sh
 
-    monaka download cabocha2ud     # 省略可(初回の conllu 出力時に自動で行う)
+    monaka_cli download cabocha2ud     # 省略可(初回の conllu 出力時に自動で行う)
 
-    monaka parse bccwj_core_bigbird 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format conllu
-    monaka parse bccwj_core_bigbird 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format conllu --ud-unit luw
+    monaka -m bccwj_core_bigbird 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format conllu
+    monaka -m bccwj_core_bigbird 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format conllu --ud-unit luw
 
 cabocha2ud は変換規則(``conf/``)をカレントディレクトリから読み、 ``conf/`` は pip でインストールされるパッケージに
 含まれません。また、現在の cabocha2ud はサブパッケージが pip でインストールされるパッケージに含まれていません。
@@ -443,7 +510,7 @@ cabocha2ud に渡す長単位の素性のうち、活用型・活用形は長単
     簡易な CoNLL-U 形式(``ud``)で使う文節の主辞は、品詞から決めます(文節内の最後の内容語。助詞・助動詞・補助記号・接尾辞は除き、
     非自立可能の語よりそれ以外の語を優先)。
 
-すでに文節に区切られたデータ(1行1文の JSON)を係り受け解析する場合は ``monaka predict-dep`` を使います。
+すでに文節に区切られたデータ(1行1文の JSON)を係り受け解析する場合は ``monaka_cli predict-dep`` を使います(オプションは :ref:`cli-predict-dep`)。
 各行には短単位(``tokens``)、短単位品詞(``pos``)、各短単位の文節番号(``bid``)、文節(``bunsetsu``)が必要です。
 短単位品詞は UniDic の品詞と活用型をつなげたもの(例: ``動詞-一般-五段-マ行``)です。
 
@@ -455,8 +522,8 @@ cabocha2ud に渡す長単位の素性のうち、活用型・活用形は長単
 
 .. code-block:: sh
 
-    monaka predict-dep dep_bccwj_bert_attn input.jsonl                        # JSON-L で出力
-    monaka predict-dep dep_bccwj_bert_attn input.jsonl --encoder-name ud      # 簡易な CoNLL-U 形式で出力
+    monaka_cli predict-dep dep_bccwj_bert_attn input.jsonl                        # JSON-L で出力
+    monaka_cli predict-dep dep_bccwj_bert_attn input.jsonl --encoder-name ud      # 簡易な CoNLL-U 形式で出力
 
 .. _output-formats:
 
@@ -471,13 +538,13 @@ cabocha2ud に渡す長単位の素性のうち、活用型・活用形は長単
    * - 指定名
      - 説明
    * - jsonl
-     - JSON 形式(1文1行)。デフォルト。文節・長単位のスパン(``chunk_span`` 、 ``luw_span`` など)も出力されます。
+     - JSON 形式(1文1行)。 ``monaka_cli parse`` のデフォルト。文節・長単位のスパン(``chunk_span`` 、 ``luw_span`` など)も出力されます。
    * - bunsetsu-split
      - 文節ごとに空白で区切ったテキスト
    * - luw-split
      - 長単位ごとに空白で区切ったテキスト
    * - mecab
-     - MeCab 互換の形式。 ``--node-format`` などで出力内容を変更できます。
+     - MeCab 互換の形式。 ``monaka`` のデフォルトで、既定では各行の最後の 2 列が長単位境界と文節境界です。 ``--node-format`` などで出力内容を変更できます。
    * - csv
      - 短単位、品詞、活用形、長単位品詞、文節境界の CSV
    * - cabocha
@@ -487,7 +554,7 @@ cabocha2ud に渡す長単位の素性のうち、活用型・活用形は長単
 
 .. code-block:: sh
 
-    monaka parse bccwj_core_bigbird 今日はいい天気ですね --output-format bunsetsu-split
+    monaka -m bccwj_core_bigbird 今日はいい天気ですね --output-format bunsetsu-split
 
     今日は いい 天気ですね
 
@@ -510,7 +577,7 @@ MeCab 形式のフォーマット指定
 
 .. code-block:: sh
 
-    monaka parse bccwj_core_bigbird 今日はいい天気ですね --output-format mecab --node-format "%m,%f[0,1,2],%l,%b\n" --eos-format "\n"
+    monaka -m bccwj_core_bigbird 今日はいい天気ですね --output-format mecab --node-format "%m,%f[0,1,2],%lP,%b\n" --eos-format "\n"
 
     今日,名詞,普通名詞,副詞可能,名詞-普通名詞-一般,B
     は,助詞,係助詞,*,助詞-係助詞,I
@@ -518,6 +585,8 @@ MeCab 形式のフォーマット指定
     天気,名詞,普通名詞,一般,名詞-普通名詞-一般,B
     です,助動詞,*,*,助動詞,I
     ね,助詞,終助詞,*,助詞-終助詞,I
+
+.. _parse-options:
 
 主なオプション
 ================
@@ -528,9 +597,13 @@ MeCab 形式のフォーマット指定
    * - オプション
      - デフォルト
      - 説明
-   * - ``--dic``
+   * - ``-m`` / ``--model``
+     - bccwj_core_bigbird_onnx_int8
+     - 長単位・文節解析モデル(モデル名かモデルフォルダ。カンマ区切りでアンサンブル)。 ``monaka_cli parse`` では最初の引数で指定します。
+   * - ``-d`` / ``--dic``
      - gendai
-     - 短単位解析に用いる UniDic 辞書名(辞書置き場内のフォルダ名)、または辞書フォルダへのパス
+     - 短単位解析に用いる UniDic 辞書名(辞書置き場内のフォルダ名)、または辞書フォルダへのパス。
+       ``monaka`` では、未インストールの辞書名を指定すると自動でダウンロードします。
    * - ``--dic-dir``
      - ``MONAKA_DIC_DIR`` 、なければ ~/.cache/monaka
      - UniDic 辞書置き場
@@ -543,12 +616,15 @@ MeCab 形式のフォーマット指定
    * - ``--batch``
      - 8
      - バッチサイズ。GPU のメモリが不足する場合は小さくしてください。
-   * - ``--output-format``
-     - jsonl
-     - 出力形式(上記参照)
+   * - ``-f`` / ``--output-format``
+     - mecab(係り受け解析時は tree)
+     - 出力形式(上記参照)。 ``monaka_cli parse`` ではデフォルトが jsonl で、 ``-f`` は使えません。
    * - ``--tokenizer``
      - mecab
      - 短単位解析器
+   * - ``--dep``
+     -
+     - 文節係り受け解析も行います(モデルは ``dep_bccwj_bert_attn_onnx_int8`` 。 ``monaka`` のみ)
    * - ``--dep-model``
      -
      - 係り受け解析モデル。指定すると文節係り受け解析も行います(:ref:`dependency-parsing`)
@@ -556,7 +632,8 @@ MeCab 形式のフォーマット指定
      -
      - ``mecab`` 形式での、語・未知語・文頭・文末の出力フォーマット
 
-すべてのオプションは ``monaka parse --help`` で確認できます。
+すべてのオプションは ``monaka --help`` (``monaka_cli parse --help``)もしくは :ref:`cli-monaka` で確認できます。
+``monaka --version`` でバージョンを表示します。
 
 Python からの利用
 ==================
@@ -586,10 +663,12 @@ Python からの利用
 置き場所の決定には :py:func:`~monaka.predictor.get_dic_dir` 、 :py:func:`~monaka.predictor.get_model_dir` 、
 辞書名から辞書フォルダへの変換には :py:func:`~monaka.predictor.resolve_dic` が使えます。
 
+.. _web-server:
+
 Web サーバでの利用
 ===================
 
-``monaka_server`` で解析用の Web サーバを起動し、HTTP の POST で解析することもできます。
+``monaka_server`` で解析用の Web サーバを起動し、HTTP の POST で解析することもできます(オプションは :ref:`cli-monaka-server` 、クライアントは :ref:`cli-request`)。
 
 .. code-block:: sh
 
@@ -597,7 +676,7 @@ Web サーバでの利用
 
 ``--model-dir`` 、 ``--dic-dir`` を省略した場合は、環境変数 ``MONAKA_MODEL_DIR`` 、 ``MONAKA_DIC_DIR`` 、
 それもなければ ``~/.cache/monaka`` を使います。
-サーバはモデルの自動ダウンロードを行わないため、使用するモデルは事前に ``monaka download`` でモデル置き場に置いてください。
+サーバはモデルの自動ダウンロードを行わないため、使用するモデルは事前に ``monaka_cli download`` でモデル置き場に置いてください。
 
 ``<サーバ>/model/<モデル名>/dic/<辞書名>/parse`` に、解析する文と出力形式を JSON で送ります。
 
@@ -607,4 +686,4 @@ Web サーバでの利用
          -H "Content-Type: application/json" \
          -d '{"sentence": ["今は昔竹取の翁といふものありけり"], "output_format": "mecab"}'
 
-``monaka request`` コマンドからも同様に送信できます。詳細は ``scripts/monaka_client.sh`` を参照してください。
+``monaka_cli request`` コマンドからも同様に送信できます。詳細は ``scripts/monaka_client.sh`` を参照してください。

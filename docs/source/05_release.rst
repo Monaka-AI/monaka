@@ -94,7 +94,7 @@ TestPyPI も同様で、同じバージョンは2回公開できません(ワー
     source /tmp/monaka-test/bin/activate
     pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ monaka
     monaka --help
-    monaka parse bccwj_core_bigbird 今日はいい天気ですね
+    monaka -m bccwj_core_bigbird 今日はいい天気ですね
 
 問題があって修正した場合は、バージョンを上げ直してから再度確認してください
 (TestPyPI では同じバージョンを上書きできないため)。

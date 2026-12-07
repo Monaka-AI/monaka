@@ -215,7 +215,9 @@ def _urlretrieve_with_progress(url: str, dest_dir: str, desc: str = "Downloading
     prv = 0
     os.makedirs(dest_dir, exist_ok=True)
     fname = os.path.join(dest_dir, ".download-" + os.path.basename(urllib.parse.urlparse(url).path))
-    with Progress() as progress:
+    from rich.console import Console
+    # 解析結果 (標準出力) に混ざらないよう、進捗は標準エラー出力に表示する
+    with Progress(console=Console(stderr=True)) as progress:
         task = progress.add_task(f"[red]{desc}", total=1000)
         def _progress(block_count: int, block_size: int, total_size: int):
             global prv
@@ -347,9 +349,9 @@ def resolve_model_dirs(model: str, auto_download: bool = True, model_dir: Option
                 local = os.path.join(RESC_DIR, member)
             if not os.path.isdir(local):
                 if member in MODEL_URLS:
-                    raise typer.BadParameter(f"model {member} is not installed. run `monaka download {member}` first.")
+                    raise typer.BadParameter(f"model {member} is not installed. run `monaka_cli download {member}` first.")
                 if not auto_download:
-                    raise typer.BadParameter(f"model {member} is not found. run `monaka download {member}` first.")
+                    raise typer.BadParameter(f"model {member} is not found. run `monaka_cli download {member}` first.")
                 download_github_model(member, model_dir=base_dir)
             res.extend(find_model_dirs(local))
     if len(res) == 0:
@@ -370,7 +372,7 @@ def download(target: str, dtype: DownloadType = typer.Option(DownloadType.UniDic
 
     target には UniDic の辞書名 (gendai, wabun など) か、モデル名を指定する。
     辞書は辞書置き場 (--dic-dir) に、モデルはモデル置き場 (--model-dir) に保存する。
-    モデルは https://github.com/Monaka-AI/datastore から取得する (一覧は `monaka models`)。
+    モデルは https://github.com/Monaka-AI/datastore から取得する (一覧は `monaka_cli models`)。
     target に cabocha2ud を指定すると、UD 形式 (conllu) への変換に使う cabocha2ud を GitHub から pip で
     インストールし、変換規則 (conf/) を取得する (初めて conllu を出力するときにも自動で行う)。
     """
@@ -473,7 +475,7 @@ def export_onnx(model: str, output_dir: Path,
     """モデル (アンサンブルの場合は全モデル) を1つの ONNX ファイルに書き出す (要 onnx, onnxruntime)
 
     OUTPUT_DIR はモデル名・モデルフォルダとしてそのまま使える。
-    例: monaka export-onnx bccwj_core_bigbird ~/.cache/monaka/bccwj_core_bigbird_onnx_int8 --int8
+    例: monaka_cli export-onnx bccwj_core_bigbird ~/.cache/monaka/bccwj_core_bigbird_onnx_int8 --int8
     """
     from monaka.onnx_util import export_luw, export_dep
     dirs = resolve_model_dirs(model, model_dir=model_dir)
@@ -485,25 +487,36 @@ def export_onnx(model: str, output_dir: Path,
     print(f"exported: {path}")
 
 
+#: monaka コマンドで既定に使う長単位・文節解析モデル (現代語、ONNX int8)
+DEFAULT_MODEL = "bccwj_core_bigbird_onnx_int8"
+#: monaka コマンドの --dep で使う係り受け解析モデル (現代語、ONNX int8)
+DEFAULT_DEP_MODEL = "dep_bccwj_bert_attn_onnx_int8"
+#: 既定の UniDic 辞書 (現代書き言葉)
+DEFAULT_DIC = "gendai"
+DEFAULT_NODE_FORMAT = '%m\t%f[9]\t%f[6]\t%f[7]\t%F-[0,1,2,3]\t%f[4]\t%f[5]\t%f[13]\t%l\t%b\n'
+DEFAULT_UNK_FORMAT = '%m\t%m\t%m\t%m\tUNK\t%f[4]\t%f[5]\t\n'
+
+DEP_MODEL_HELP = ("係り受け解析モデル (例: dep_bccwj_bert_attn)。指定すると文節係り受け解析も行う。"
+                  "出力形式は jsonl, tree, cabocha, conllu, ud, excabocha")
+UD_UNIT_HELP = "conllu の語の単位。suw (短単位) か luw (長単位)"
+CABOCHA2UD_DIR_HELP = ("conllu への変換に使う cabocha2ud 置き場 (変換規則 conf/ を置くフォルダ。clone したフォルダも指定可) "
+                       "(省略時は $MONAKA_CABOCHA2UD_DIR、なければ ~/.cache/monaka/cabocha2ud)")
+CABOCHA2UD_CONF_HELP = "cabocha2ud の変換設定 (conf/<名前>_<単位>_args.yaml の名前か、設定ファイルへのパス)"
+
+
 @app.command()
 def parse(model: str, inputs: List[str], device: str="cpu", batch: int=8, output_format: str="jsonl",
-          tokenizer: str="mecab", dic: str="gendai", 
-          node_format: str='%m\t%f[9]\t%f[6]\t%f[7]\t%F-[0,1,2,3]\t%f[4]\t%f[5]\t%f[13]\t%l\t%b\n',
-          unk_format: str='%m\t%m\t%m\t%m\tUNK\t%f[4]\t%f[5]\t\n',
+          tokenizer: str="mecab", dic: str=DEFAULT_DIC,
+          node_format: str=DEFAULT_NODE_FORMAT,
+          unk_format: str=DEFAULT_UNK_FORMAT,
           eos_format: str='EOS\n',
           bos_format: str='',
           dic_dir: Optional[str] = DIC_DIR_OPTION,
           model_dir_root: Optional[str] = MODEL_DIR_OPTION,
-          dep_model: Optional[str] = typer.Option(None, "--dep-model",
-                                                  help="係り受け解析モデル (例: dep_bccwj_bert_attn)。指定すると文節係り受け解析も行う。"
-                                                       "出力形式は jsonl, cabocha, conllu, ud, excabocha"),
-          ud_unit: str = typer.Option("suw", "--ud-unit",
-                                      help="conllu の語の単位。suw (短単位) か luw (長単位)"),
-          cabocha2ud_dir: Optional[str] = typer.Option(None, "--cabocha2ud-dir",
-                                                       help="conllu への変換に使う cabocha2ud 置き場 (変換規則 conf/ を置くフォルダ。clone したフォルダも指定可) "
-                                                            "(省略時は $MONAKA_CABOCHA2UD_DIR、なければ ~/.cache/monaka/cabocha2ud)"),
-          cabocha2ud_conf: str = typer.Option("bccwj", "--cabocha2ud-conf",
-                                              help="cabocha2ud の変換設定 (conf/<名前>_<単位>_args.yaml の名前か、設定ファイルへのパス)"),
+          dep_model: Optional[str] = typer.Option(None, "--dep-model", help=DEP_MODEL_HELP),
+          ud_unit: str = typer.Option("suw", "--ud-unit", help=UD_UNIT_HELP),
+          cabocha2ud_dir: Optional[str] = typer.Option(None, "--cabocha2ud-dir", help=CABOCHA2UD_DIR_HELP),
+          cabocha2ud_conf: str = typer.Option("bccwj", "--cabocha2ud-conf", help=CABOCHA2UD_CONF_HELP),
           ):
     """文(または文が1行ずつ書かれたファイル)を解析する
 
@@ -516,12 +529,56 @@ def parse(model: str, inputs: List[str], device: str="cpu", batch: int=8, output
     係り受け解析の結果を --output-format conllu で出力する場合は、cabocha2ud
     (https://github.com/udjapanese/cabocha2ud) で UD 形式に変換する。--ud-unit で短単位 (suw) と
     長単位 (luw) のどちらを語の単位にするかを選ぶ。ud は cabocha2ud を使わない簡易な変換 (短単位のみ)。
+    モデルを省略できる `monaka` コマンドもある。
     """
-    if len(inputs) == 1 and os.path.exists(inputs[0]):
-        with open(inputs[0], encoding="utf-8") as f:
-            inputs_ = [line.strip() for line in f]
-    else:
-        inputs_ = inputs
+    _run_parse(model, _read_inputs(inputs), device=device, batch=batch, output_format=output_format,
+               tokenizer=tokenizer, dic=dic, node_format=node_format, unk_format=unk_format,
+               eos_format=eos_format, bos_format=bos_format, dic_dir=dic_dir, model_dir_root=model_dir_root,
+               dep_model=dep_model, ud_unit=ud_unit, cabocha2ud_dir=cabocha2ud_dir, cabocha2ud_conf=cabocha2ud_conf)
+
+
+def _read_inputs(inputs: Optional[List[str]]) -> List[str]:
+    """解析する文のリストを返す
+
+    inputs がすべて既存のファイルならその各行を、それ以外なら inputs 自体を文とする。
+    inputs が空なら標準入力の各行を読む。
+    """
+    if not inputs:
+        return [line.rstrip("\r\n").strip() for line in sys.stdin]
+    if all(os.path.isfile(x) for x in inputs):
+        res = list()
+        for x in inputs:
+            with open(x, encoding="utf-8") as f:
+                res.extend(line.strip() for line in f)
+        return res
+    return list(inputs)
+
+
+def _ensure_dic(dic: str, dic_dir: Optional[str]) -> None:
+    """辞書がなく、ダウンロードできる辞書名なら、ダウンロードする (進捗は標準エラー出力へ)"""
+    from monaka.predictor import resolve_dic
+    import contextlib
+    if dic == "ipadic":
+        return
+    try:
+        resolve_dic(dic, dic_dir)
+    except FileNotFoundError:
+        if dic not in UNIDIC_URLS:
+            raise typer.BadParameter(f"UniDic dictionary '{dic}' is not found. "
+                                     f"specify a dictionary name ({', '.join(UNIDIC_URLS)}) or a dictionary directory.",
+                                     param_hint="'--dic'")
+        print(f"UniDic dictionary '{dic}' is not installed. downloading it (only the first time) ...", file=sys.stderr)
+        with contextlib.redirect_stdout(sys.stderr):
+            download(dic, dtype=DownloadType.UniDic, force=False, dic_dir=dic_dir, model_dir=None)
+
+
+def _run_parse(model: str, inputs_: List[str], device: str = "cpu", batch: int = 8, output_format: str = "jsonl",
+               tokenizer: str = "mecab", dic: str = DEFAULT_DIC, node_format: str = DEFAULT_NODE_FORMAT,
+               unk_format: str = DEFAULT_UNK_FORMAT, eos_format: str = 'EOS\n', bos_format: str = '',
+               dic_dir: Optional[str] = None, model_dir_root: Optional[str] = None,
+               dep_model: Optional[str] = None, ud_unit: str = "suw", cabocha2ud_dir: Optional[str] = None,
+               cabocha2ud_conf: str = "bccwj") -> None:
+    """文のリストを解析して出力する (monaka_cli parse と monaka で共通)"""
     if dep_model is not None:
         _parse_with_dep(model, dep_model, inputs_, device=device, batch=batch, output_format=output_format,
                         tokenizer=tokenizer, dic=dic, dic_dir=dic_dir, model_dir_root=model_dir_root,
@@ -543,14 +600,97 @@ def parse(model: str, inputs: List[str], device: str="cpu", batch: int=8, output
             print('\n'.join(m))
         print(r.rstrip())
 
-DEP_OUTPUT_FORMATS = ("jsonl", "cabocha", "conllu", "ud", "excabocha")
+
+# ---------------------------------------------------------------------------
+# monaka コマンド (解析のみ。GiNZA の ginza コマンドのように、モデルを指定しなくても解析できる)
+# ---------------------------------------------------------------------------
+
+main_app = typer.Typer(pretty_exceptions_show_locals=False, add_completion=False)
+
+
+def _version_callback(value: bool):
+    if value:
+        from monaka import __version__
+        print(f"monaka {__version__}")
+        raise typer.Exit()
+
+
+@main_app.command()
+def monaka_main(
+        inputs: Optional[List[str]] = typer.Argument(
+            None, metavar="[INPUTS]...",
+            help="解析する文、または 1 行 1 文のテキストファイル (複数可)。省略すると標準入力から読む"),
+        model: str = typer.Option(DEFAULT_MODEL, "-m", "--model",
+                                  help="長単位・文節解析モデル (モデル名かモデルフォルダ。カンマ区切りでアンサンブル)"),
+        dep: bool = typer.Option(False, "--dep",
+                                 help=f"文節係り受け解析も行う (モデルは {DEFAULT_DEP_MODEL}。--dep-model で変更可)"),
+        dep_model: Optional[str] = typer.Option(None, "--dep-model", help=DEP_MODEL_HELP),
+        output_format: Optional[str] = typer.Option(
+            None, "-f", "--output-format",
+            help="出力形式。省略時は mecab (長単位境界・文節境界の列付き)、係り受け解析時は tree (CaboCha の係り受け表示)。"
+                 "ほかに jsonl, bunsetsu-split, luw-split, csv, cabocha など。係り受け解析時は jsonl, tree, cabocha, conllu, ud, excabocha"),
+        dic: str = typer.Option(DEFAULT_DIC, "-d", "--dic",
+                                help="UniDic 辞書名 (gendai, wabun など) か辞書フォルダへのパス。未インストールなら自動でダウンロードする"),
+        device: str = typer.Option("cpu", "--device", help='"cpu" または GPU 番号'),
+        batch: int = typer.Option(8, "--batch", help="推論時のバッチサイズ"),
+        tokenizer: str = typer.Option("mecab", "--tokenizer", help="短単位解析器"),
+        node_format: str = typer.Option(DEFAULT_NODE_FORMAT, "--node-format", help="mecab 形式の語の出力フォーマット"),
+        unk_format: str = typer.Option(DEFAULT_UNK_FORMAT, "--unk-format", help="mecab 形式の未知語の出力フォーマット"),
+        eos_format: str = typer.Option('EOS\n', "--eos-format", help="mecab 形式の文末の出力フォーマット"),
+        bos_format: str = typer.Option('', "--bos-format", help="mecab 形式の文頭の出力フォーマット"),
+        dic_dir: Optional[str] = DIC_DIR_OPTION,
+        model_dir_root: Optional[str] = MODEL_DIR_OPTION,
+        ud_unit: str = typer.Option("suw", "--ud-unit", help=UD_UNIT_HELP),
+        cabocha2ud_dir: Optional[str] = typer.Option(None, "--cabocha2ud-dir", help=CABOCHA2UD_DIR_HELP),
+        cabocha2ud_conf: str = typer.Option("bccwj", "--cabocha2ud-conf", help=CABOCHA2UD_CONF_HELP),
+        version: bool = typer.Option(False, "--version", callback=_version_callback, is_eager=True,
+                                     help="バージョンを表示する"),
+):
+    """文を短単位・長単位・文節に解析する (--dep で文節係り受け解析も行う)
+
+    モデルを省略すると現代語の ONNX (int8) モデル (bccwj_core_bigbird_onnx_int8) を、辞書を省略すると現代書き言葉の UniDic (gendai) を使う。どちらも未インストールなら初回に自動でダウンロードする。
+
+    出力形式を省略すると、語の解析は MeCab 形式 (各行の最後の 2 列が長単位境界と文節境界。B が先頭)、
+    係り受け解析 (--dep) は CaboCha の係り受け表示 (tree) で出力する。
+
+    例: monaka 今日はいい天気ですね / monaka input.txt -f bunsetsu-split / echo 今日はいい天気ですね | monaka --dep -f conllu
+
+    辞書・モデルのダウンロード、モデルの一覧、JSON-L ファイルの解析などは monaka_cli コマンドで行う。
+    """
+    if dep_model is None and dep:
+        dep_model = DEFAULT_DEP_MODEL
+    if output_format is None:
+        output_format = "tree" if dep_model is not None else "mecab"
+    if tokenizer == "mecab":
+        _ensure_dic(dic, dic_dir)
+    _run_parse(model, _read_inputs(inputs), device=device, batch=batch, output_format=output_format,
+               tokenizer=tokenizer, dic=dic, node_format=node_format, unk_format=unk_format,
+               eos_format=eos_format, bos_format=bos_format, dic_dir=dic_dir, model_dir_root=model_dir_root,
+               dep_model=dep_model, ud_unit=ud_unit, cabocha2ud_dir=cabocha2ud_dir, cabocha2ud_conf=cabocha2ud_conf)
+
+
+def main():
+    """monaka コマンドの入口
+
+    以前の monaka コマンドのサブコマンド (monaka download など) が指定された場合は、monaka_cli に渡す。
+    """
+    import typer.main
+    argv = sys.argv[1:]
+    if argv and argv[0] in typer.main.get_command(app).commands:
+        print(f"note: `monaka {argv[0]}` is moved to `monaka_cli {argv[0]}`.", file=sys.stderr)
+        app(prog_name="monaka_cli")
+        return
+    main_app(prog_name="monaka")
+
+
+DEP_OUTPUT_FORMATS = ("jsonl", "tree", "cabocha", "conllu", "ud", "excabocha")
 CONLLU_BUFFER = 1000 # cabocha2ud をまとめて実行する文の数
 
 
 def _parse_with_dep(model: str, dep_model: str, inputs: List[str], device: str, batch: int, output_format: str,
                     tokenizer: str, dic: str, dic_dir: Optional[str], model_dir_root: Optional[str],
                     ud_unit: str = "suw", cabocha2ud_dir: Optional[str] = None, cabocha2ud_conf: str = "bccwj"):
-    """長単位・文節境界解析と文節係り受け解析を続けて行い、結果を出力する (monaka parse --dep-model)"""
+    """長単位・文節境界解析と文節係り受け解析を続けて行い、結果を出力する (monaka_cli parse --dep-model、monaka --dep)"""
     if output_format not in DEP_OUTPUT_FORMATS:
         raise typer.BadParameter(f"--output-format must be one of {', '.join(DEP_OUTPUT_FORMATS)} with --dep-model")
     if tokenizer != "mecab":
@@ -592,7 +732,7 @@ def _parse_with_dep(model: str, dep_model: str, inputs: List[str], device: str, 
             print(json.dumps(res, ensure_ascii=False))
         elif doc._dep_raw is None:
             # 空文など係り受け解析の対象にならなかった文
-            print("EOS" if output_format == "cabocha" else "")
+            print("EOS" if output_format in ("cabocha", "tree") else "")
         else:
             # sent_id は内部のバッチごとの番号なので、入力全体での文番号に置き換える
             doc._dep_raw["sent_id"] = i

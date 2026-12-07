@@ -90,7 +90,7 @@ def resolve_dic(dic: str, dic_dir: Optional[str] = None) -> str:
             return os.path.abspath(c)
     raise FileNotFoundError(
         f"UniDic dictionary '{dic}' is not found in {get_dic_dir(dic_dir)}. "
-        f"Run `monaka download {dic}` or specify the dictionary directory with --dic-dir or ${DIC_DIR_ENV}.")
+        f"Run `monaka_cli download {dic}` or specify the dictionary directory with --dic-dir or ${DIC_DIR_ENV}.")
 
 
 class Decoder(Registrable):
@@ -536,6 +536,68 @@ class CabochaDepEncoder(DepEncoder):
             out.append(f"{token.strip()}\t{','.join(feat) if feat else '_'}")
         out.append('EOS')
         return '\n'.join(out)
+
+
+def _display_width(text: str) -> int:
+    """端末での表示幅 (全角文字は 2、それ以外は 1)"""
+    import unicodedata
+    return sum(2 if unicodedata.east_asian_width(ch) in ("F", "W") else 1 for ch in text)
+
+
+@DepEncoder.register("tree")
+class TreeDepEncoder(DepEncoder):
+    """CaboCha の係り受け表示形式 (cabocha -f0) のように、文節の係り受けを木で表示するエンコーダ
+
+    各文節を右寄せで並べ、係り先の文節までを ``-`` 、係り先を ``D`` 、それより前の文節から
+    右側の文節への係り受けが通る位置を ``|`` で表す::
+
+          今日は-----D
+              いい---D
+            天気ですね
+        EOS
+
+    :py:class:`~Registrable` で呼び出す際は"tree"
+    """
+
+    def encode(self, original, **kwargs) -> str:
+        """
+        Args:
+            original (Dict): モデル推論結果の辞書データ (bid, tokens, dependency を使う)
+
+        Returns:
+            str: 木の表示 (最後の行は EOS)
+        """
+        texts: List[str] = list()
+        pbid = None
+        for bid, token in zip(original['bid'], original['tokens']):
+            if bid != pbid:
+                texts.append("")
+                pbid = bid
+            texts[-1] += token.strip()
+        n = len(texts)
+        deps = original['dependency']
+        heads = list()
+        for i in range(n):
+            h = deps[i]['head'] if i < len(deps) else -1
+            heads.append(h if i < h < n else -1)  # 根や左向きの係り先は表示しない
+        widths = [_display_width(t) for t in texts]
+        total = max((w + 2 * (n - 1 - i) for i, w in enumerate(widths)), default=0)
+        out = list()
+        for i in range(n):
+            line = " " * (total - 2 * (n - 1 - i) - widths[i]) + texts[i]
+            h = heads[i]
+            for j in range(i + 1, n):
+                if h >= 0 and j < h:
+                    line += "--"
+                elif j == h:
+                    line += "-D"
+                elif any(heads[k] == j for k in range(i)):
+                    line += " |"  # 上の文節から j への係り受けが通る
+                else:
+                    line += "  "
+            out.append(line.rstrip())
+        out.append("EOS")
+        return "\n".join(out)
 
 
 def _csv_join(cols: List[str]) -> str:
@@ -2109,7 +2171,7 @@ class EnsemblePredictor:
         if has_onnx(model_dirs[0]):
             # ONNX に書き出したモデル (アンサンブルの全モデルを含む。monaka.onnx_util を参照)
             if len(model_dirs) > 1:
-                raise ValueError("an ONNX model cannot be ensembled with other models. export them together with `monaka export-onnx`")
+                raise ValueError("an ONNX model cannot be ensembled with other models. export them together with `monaka_cli export-onnx`")
             self.models.append(OnnxLUWModel(model_dirs[0]))
         for model_dir in (model_dirs if not self.models else []):
             model = LUWParserModel.by_name(self.config["model_name"]).from_config(self.config["model_config"], **self.config["dataeset_options"])
@@ -2613,7 +2675,7 @@ class DepPredictor:
         if has_onnx(model_dir):
             # ONNX に書き出したモデル (アンサンブルの全モデルを含み、forward と同じ出力を返す。monaka.onnx_util を参照)
             if len(self.model_dirs) > 1:
-                raise ValueError("an ONNX model cannot be ensembled with other models. export them together with `monaka export-onnx`")
+                raise ValueError("an ONNX model cannot be ensembled with other models. export them together with `monaka_cli export-onnx`")
             self.onnx_model = OnnxDepModel(model_dir)
             self.models.append(self.onnx_model)
         for d in (self.model_dirs if self.onnx_model is None else []):

@@ -56,7 +56,7 @@ Claude などの MCP クライアントから、Monaka の文節区切り・長�
 * ``MONAKA_MODEL_DIR`` / ``MONAKA_DIC_DIR``: モデル・辞書置き場 (monaka 共通)
 * ``MONAKA_CABOCHA2UD_DIR``: UD 形式への変換に使う cabocha2ud の置き場 (monaka 共通)。
   parse の UD 形式 (``output_format="conllu"``) は、cabocha2ud が用意されている場合だけ使える
-  (``monaka download cabocha2ud``)。サーバーは cabocha2ud を自動でインストールしない。
+  (``monaka_cli download cabocha2ud``)。サーバーは cabocha2ud を自動でインストールしない。
   cabocha2ud は別プロセスとして常駐させ、変換のたびに要求を送る
 
 API キーか OAuth のどちらかを設定すると、HTTP での呼び出しに認証が必要になる (両方の併用も可)。
@@ -157,7 +157,7 @@ settings = Settings()
 # 辞書
 # ---------------------------------------------------------------------------
 
-#: 辞書名と説明 (時代・資料)。名前は ``monaka download <name>`` と同じ。
+#: 辞書名と説明 (時代・資料)。名前は ``monaka_cli download <name>`` と同じ。
 DICTIONARY_DESCRIPTIONS: Dict[str, str] = {
     "gendai": "現代書き言葉 (UniDic-cwj)",
     "spoken": "現代話し言葉 (UniDic-csj)",

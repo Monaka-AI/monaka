@@ -23,7 +23,7 @@ dependencies = [
     "numpy>=1.24,<3",  # 1.x 系と 2.x 系の両方に対応
     "protobuf",
     "torch>=2.13.0",  # CVE-2025-32434, CVE-2026-24747 (torch.load), CVE-2026-4538 (2.11.0 で修正), CVE-2025-3000 (2.13.0 で修正) 対策
-    "transformers>=5.10.0,<6",  # 5.10.0 未満は細工されたモデル・設定の読み込みでの任意コード実行など (CVE-2026-4372, CVE-2026-9856 ほか) があるため
+    "transformers>=5.17.0,<6",  # CVE 対応のため 5.17.0 以上とする (5.10.0 未満には細工されたモデル・設定の読み込みでの任意コード実行など (CVE-2026-4372, CVE-2026-9856 ほか) もある)
     "registrable",
     "fugashi",
     "ipadic",
@@ -33,6 +33,7 @@ dependencies = [
     "Flask",
     "conllu",
     "requests",
+    "onnxruntime",  # monaka コマンドの既定モデル (ONNX int8) の推論
 ]
 
 [project.optional-dependencies]
@@ -42,7 +43,7 @@ dep = ["ufal.chu_liu_edmonds"]
 mcp = ["mcp>=1.30", "uvicorn", "pyjwt[crypto]>=2.10"]  # CVE-2025-66416 (DNS リバインディング対策が既定で無効) 対策
 # MCP サーバーの利用量の保存 (MONAKA_MCP_USAGE_BACKEND=firestore)
 mcp-firestore = ["google-cloud-firestore"]
-# ONNX Runtime による推論と、ONNX への書き出し (monaka export-onnx)
+# ONNX への書き出し (monaka_cli export-onnx)。ONNX Runtime による推論は標準でできる
 onnx = ["onnxruntime", "onnx"]
 # モデル学習 (monaka_train)
 train = ["tensorboard", "tqdm"]
@@ -55,7 +56,8 @@ Source = "https://github.com/Monaka-AI/monaka"
 Tracker = "https://github.com/Monaka-AI/monaka/issues"
 
 [project.scripts]
-monaka = "monaka.cli:app"
+monaka = "monaka.cli:main"  # 解析 (GiNZA の ginza コマンドのように、モデルを省略できる)
+monaka_cli = "monaka.cli:app"  # ダウンロード・モデル一覧・JSON-L の解析・評価などのサブコマンド
 monaka_train = "monaka.train_cli:app"
 monaka_server = "monaka.server:cmd"
 monaka_mcp = "monaka.mcpserver:main"

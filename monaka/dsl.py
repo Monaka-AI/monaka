@@ -57,7 +57,7 @@ __all__ = [
 ]
 
 #: 係り受け解析の結果を出力する形式 (:py:class:`~monaka.predictor.DepEncoder` の名前)
-DEP_FORMATS = ("conllu", "ud", "cabocha", "excabocha")
+DEP_FORMATS = ("conllu", "ud", "cabocha", "excabocha", "tree")
 
 
 #: UniDic (MeCab 用) の素性の並び。 :py:meth:`Token.feat` などで名前から素性を引く際に用いる。
@@ -916,9 +916,9 @@ class Doc:
     def format(self, name: str = "jsonl", **kwargs) -> str:
         """Monaka の出力形式 (:py:class:`~monaka.predictor.Encoder`) で文字列にする
 
-        name には ``monaka parse --output-format`` と同じ名前 (jsonl, mecab, bunsetsu-split,
+        name には ``monaka --output-format`` と同じ名前 (jsonl, mecab, bunsetsu-split,
         luw-split, csv, cabocha など) を指定できる。係り受け解析を行っている場合は、
-        "conllu" (UD 形式) と "cabocha" は係り受けを含む形式で出力する。
+        "conllu" (UD 形式)、"cabocha"、"tree" (CaboCha の係り受け表示のような木) は係り受けを含む形式で出力する。
         kwargs は Encoder に渡される (mecab の node_format など)。
 
         "conllu" は `cabocha2ud <https://github.com/udjapanese/cabocha2ud>`_ で変換する

@@ -15,13 +15,13 @@ Python 3.11 以上が必要です。 ``mcp`` extra を付けてインストー�
 
     pip install "monaka[mcp,dep]"
 
-解析に使う UniDic 辞書は、あらかじめ ``monaka download`` でインストールしておきます
+解析に使う UniDic 辞書は、あらかじめ ``monaka_cli download`` でインストールしておきます
 (辞書・モデルの置き場所は :ref:`data-dirs` と同じ設定に従います)。
 
 .. code-block:: sh
 
-    monaka download gendai
-    monaka download wabun
+    monaka_cli download gendai
+    monaka_cli download wabun
 
 ツール
 =======
@@ -104,7 +104,7 @@ Python 3.11 以上が必要です。 ``mcp`` extra を付けてインストー�
 
 ``parse`` の ``conllu`` は、係り受け解析の結果を
 `cabocha2ud <https://github.com/udjapanese/cabocha2ud>`_ で Universal Dependencies (UD) の
-CoNLL-U 形式に変換して返します (BCCWJ の変換規則。 ``monaka parse --output-format conllu`` と同じ変換です)。
+CoNLL-U 形式に変換して返します (BCCWJ の変換規則。 ``monaka --dep -f conllu`` と同じ変換です)。
 UPOS、UD の依存関係ラベル、語単位の主辞が付き、文の区切りは空行、 ``sent_id`` は 1 からの通し番号です。
 ``unit`` に ``luw`` を指定すると長単位を単位とする UD を返します。
 cabocha2ud が変換できなかった文は、 ``# text`` と ``# error`` のコメント行だけになります。
@@ -122,7 +122,7 @@ cabocha2ud が変換できなかった文は、 ``# text`` と ``# error`` の�
     7	。	。	PUNCT	補助記号-句点	_	4	punct	_	BunsetuBILabel=I|...
 
 ``conllu`` は、サーバーに cabocha2ud が用意されている場合だけ使えます
-(``monaka download cabocha2ud`` で取得。置き場は ``MONAKA_CABOCHA2UD_DIR``)。
+(``monaka_cli download cabocha2ud`` で取得。置き場は ``MONAKA_CABOCHA2UD_DIR``)。
 サーバーは実行中に cabocha2ud をインストールしないため、用意されていなければエラーを返します。
 cabocha2ud は別プロセスとして 1 つ常駐させ (``--preload`` を付けた場合は起動時に)、変換のたびに要求を送ります。
 変換は 1 件ずつ順番に行い、ワーカーが応答しなくなった場合は止めて、次の変換のときに起動し直します。
@@ -173,9 +173,9 @@ HTTP で公開する
 
 ``--preload`` を付けると、起動時にモデルを読み込みます (最初のリクエストが遅くならないようにするため)。
 
-onnxruntime がインストールされていれば (``pip install "monaka[mcp,dep,onnx]"``)、既定で ONNX (int8) に
-書き出したモデル(:ref:`onnx`) ``bccwj_core_bigbird_onnx_int8`` と ``dep_bccwj_bert_attn_onnx_int8`` を使います。
-CPU では PyTorch のモデルより約5倍速くなります。
+既定では、ONNX (int8) に書き出したモデル(:ref:`onnx`) ``bccwj_core_bigbird_onnx_int8`` と
+``dep_bccwj_bert_attn_onnx_int8`` を使います (onnxruntime は monaka の依存パッケージです)。
+CPU では PyTorch のモデルより約5倍速くなります。PyTorch のモデルを使う場合は ``--model`` と ``--dep-model`` で指定します。
 
 クライアントからは、API キーをヘッダーに付けて接続します。
 
@@ -272,8 +272,12 @@ HTTP で公開する場合は、回数制限がかかります (``streamable-htt
 * 上限を超えたリクエストには ``429 Too Many Requests`` と ``Retry-After`` (秒) を返します。
 * 制限はプロセスごとにかかります。複数のプロセス (インスタンス) で動かす場合、全体ではその数だけ多く通ります。
 
+.. _mcp-args:
+
 コマンドライン引数
 ===================
+
+他のコマンドのオプションは :ref:`cli-reference` を参照してください。
 
 .. list-table::
    :header-rows: 1
@@ -298,6 +302,8 @@ HTTP で公開する場合は、回数制限がかかります (``streamable-htt
      - モデル置き場・辞書置き場 (:ref:`data-dirs` を参照)
    * - ``--preload``
      - 起動時にモデルを読み込む
+
+.. _mcp-env:
 
 環境変数
 =========
