@@ -179,7 +179,7 @@ def load_hachidai_luw(fname: str) -> Dict:
     return out, head
 
 
-def load_chj(fname: str, luw: bool):
+def load_chj(fname: str, luw: bool, skip_first: bool=False):
     if luw:
         head = [
         "corpusName(S)",
@@ -297,8 +297,14 @@ def load_chj(fname: str, luw: bool):
     # generatorにすることでメモリを節約
     with open(fname, encoding="utf-8") as f:
         reader = csv.reader(f, delimiter="\t")
+        if skip_first: # 先頭行 (ヘッダー行) を読み飛ばす
+            next(reader, None)
         for row in reader:
             yield dict(zip(head, row))
+
+def _null2empty(v: str) -> str:
+    """"NULL" という文字列は空セルとして扱う"""
+    return "" if v == "NULL" else v
 
 def to_sentences(data, luw:bool):
     if luw:
@@ -422,11 +428,11 @@ def to_sentences(data, luw:bool):
     for d in data:
         n_ = d["orthToken(S)"]
         if prv_meta is None:
-            prv_meta = {k: d[k] for k in meta}
+            prv_meta = {k: _null2empty(d.get(k, "")) for k in meta}
 
         if d["boundary(S)"] == "B" and len(buf_n) > 0:
             dd = {"sentence": "".join(buf_n),  "tokens": buf_t}
-            meta_ = {k: d[k] for k in meta}
+            meta_ = {k: _null2empty(d.get(k, "")) for k in meta}
             dd.update(prv_meta)
             prv_meta = meta_
             yield dd
@@ -434,17 +440,17 @@ def to_sentences(data, luw:bool):
             buf_t.clear()
         
         buf_n.append(n_)
-        buf_t.append({k: d.get(k, "") for k in targets})
+        buf_t.append({k: _null2empty(d.get(k, "")) for k in targets})
         
     if len(buf_n) > 0:
         dd = {"sentence": "".join(buf_n), "tokens": buf_t}
-        dd.update({k: d[k] for k in meta})
+        dd.update({k: _null2empty(d.get(k, "")) for k in meta})
         yield dd
             
 
 @app.command()
-def chj2jsonl(fname: str, luw: bool=True):
-    for d in to_sentences(load_chj(fname, luw), luw):
+def chj2jsonl(fname: str, luw: bool=True, skip_first: bool=False):
+    for d in to_sentences(load_chj(fname, luw, skip_first), luw):
         print(json.dumps(d, ensure_ascii=False))
 
 def load_hachidai(suw_fname: str, luw_fname: str):
