@@ -98,7 +98,7 @@ settings = Settings()
 # 辞書
 # ---------------------------------------------------------------------------
 
-#: 辞書名と説明 (時代・資料)。名前は ``monaka download <name>`` と同じ。
+#: 辞書名と説明 (時代・資料)。名前は ``monaka_cli download <name>`` と同じ。
 DICTIONARY_DESCRIPTIONS: Dict[str, str] = {
     "gendai": "現代書き言葉 (UniDic-cwj)",
     "spoken": "現代話し言葉 (UniDic-csj)",

@@ -343,7 +343,7 @@ cabocha2ud は初めて使うときに自動でインストールされます(:r
 出力と保存
 ===========
 
-:py:meth:`~monaka.dsl.Doc.format` で、 ``monaka parse --output-format`` と同じ形式の文字列にできます。
+:py:meth:`~monaka.dsl.Doc.format` で、 ``monaka --output-format`` と同じ形式の文字列にできます。
 ``node_format`` などの引数もそのまま渡せます。
 係り受け解析を行った場合は ``conllu`` (UD 形式)と ``cabocha`` で係り受けを含めて出力します。
 ``conllu`` は `cabocha2ud <https://github.com/udjapanese/cabocha2ud>`_ で変換し(準備は :ref:`dependency-parsing` を参照)、

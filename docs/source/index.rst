@@ -40,13 +40,14 @@ Monakaは長単位・文節境界解析、長単位語彙素（見出し語）�
 1. インストール
 ---------------
 
-Python 3.11 以上が必要です。係り受け解析も試すため、extras の ``dep`` を付けてインストールし、
-短単位解析に使う UniDic 辞書(現代書き言葉の ``gendai``)をダウンロードします。
+Python 3.11 以上が必要です。係り受け解析も試すため、extras の ``dep`` を付けてインストールします。
 
 .. code-block:: sh
 
     pip install "monaka[dep]"
-    monaka download gendai
+
+短単位解析に使う UniDic 辞書(現代書き言葉の ``gendai``)と解析モデルは、初めて解析するときに自動でダウンロードされます。
+あらかじめダウンロードしておく場合は ``monaka_cli download gendai`` を実行します。
 
 * GPU を使う場合や、開発版・その他の extras を入れる場合: :ref:`install`
 * 古典語・話し言葉などの UniDic 辞書の一覧: :ref:`unidic-dicts`
@@ -55,27 +56,31 @@ Python 3.11 以上が必要です。係り受け解析も試すため、extras �
 2. コマンドラインで解析する
 ---------------------------
 
-``monaka parse`` にモデル名と文を渡します。ここでは手軽に試せるよう、1 つのモデル ``bccwj_core_bigbird_cv0``
-(約 450MB、初回に自動でダウンロード)を使います。 ``--output-format`` で出力形式を選べます。
+``monaka`` コマンドに文を渡します。モデルを指定しない場合は、現代語の ONNX (int8) モデル
+``bccwj_core_bigbird_onnx_int8`` (約 560MB、初回に自動でダウンロード)を使います。
+``-f`` ( ``--output-format`` )で出力形式を選べます(既定は JSON)。
 
 .. code-block:: sh
 
-    monaka parse bccwj_core_bigbird_cv0 国立国語研究所で日本語を研究している --output-format bunsetsu-split
+    monaka 国立国語研究所で日本語を研究している -f bunsetsu-split
     国立国語研究所で 日本語を 研究している
 
-    monaka parse bccwj_core_bigbird_cv0 国立国語研究所で日本語を研究している --output-format luw-split
+    monaka 国立国語研究所で日本語を研究している -f luw-split
     国立国語研究所 で 日本語 を 研究し ている
 
-1 行 1 文のテキストファイルを渡すと、ファイル全体を解析します。
+1 行 1 文のテキストファイルを渡すと、ファイル全体を解析します。ファイルを省略すると標準入力から読みます。
 
 .. code-block:: sh
 
-    monaka parse bccwj_core_bigbird_cv0 input.txt --output-format bunsetsu-split > output.txt
+    monaka input.txt -f bunsetsu-split > output.txt
+    cat input.txt | monaka -f bunsetsu-split
 
+* ``monaka`` コマンドのオプション: :ref:`parse`
 * 出力形式の一覧(JSON、MeCab 形式、CSV、CaboCha 形式など): :ref:`output-formats` 、 :ref:`mecab-format`
-* 精度を重視する場合は、3 つのモデルのアンサンブル ``bccwj_core_bigbird`` を使います: :ref:`ensemble`
+* ``-m`` で別のモデルを使えます。PyTorch のモデル(GPU を使う場合など)や 3 つのモデルのアンサンブル ``bccwj_core_bigbird``: :ref:`ensemble` 、 :ref:`onnx`
+
 * 公開している学習済みモデル: :ref:`model-download`
-* JSON-L ファイルの解析やオプションの一覧: :doc:`03_predict`
+* 辞書・モデルのダウンロードや JSON-L ファイルの解析などは ``monaka_cli`` コマンドで行います: :doc:`03_predict`
 
 3. Python で解析する
 --------------------
@@ -86,7 +91,7 @@ Python 3.11 以上が必要です。係り受け解析も試すため、extras �
 
     import monaka.dsl as monaka
 
-    nlp = monaka.load("bccwj_core_bigbird_cv0", dic="gendai")
+    nlp = monaka.load("bccwj_core_bigbird_onnx_int8", dic="gendai")
     doc = nlp("国立国語研究所で日本語を研究している")
 
     print([t.text for t in doc])                  # 短単位
@@ -105,14 +110,14 @@ Python 3.11 以上が必要です。係り受け解析も試すため、extras �
 4. 係り受けを解析する
 ---------------------
 
-``dep_model`` に係り受け解析モデル ``dep_bccwj_bert_attn`` (約 2GB、初回に自動でダウンロード)を指定すると、
+``dep_model`` に係り受け解析モデル ``dep_bccwj_bert_attn_onnx_int8`` (約 560MB、初回に自動でダウンロード)を指定すると、
 文節の係り先(``head``)が得られます。さらに ``ud=True`` を指定すると、
 `cabocha2ud <https://github.com/udjapanese/cabocha2ud>`_ で UD 形式に変換し(初回に自動でインストール)、
 短単位・長単位の係り受けも spaCy と同じように ``head`` 、 ``dep`` 、 ``upos`` などで参照できます。
 
 .. code-block:: python
 
-    nlp = monaka.load("bccwj_core_bigbird_cv0", dep_model="dep_bccwj_bert_attn", ud=True)
+    nlp = monaka.load("bccwj_core_bigbird_onnx_int8", dep_model="dep_bccwj_bert_attn_onnx_int8", ud=True)
     doc = nlp("国立国語研究所で日本語を研究している")
 
     for b in doc.bunsetsu:     # 文節
@@ -142,13 +147,23 @@ Python 3.11 以上が必要です。係り受け解析も試すため、extras �
     で ADP case -> 所
     ...
 
-コマンドラインでは ``--dep-model`` を指定します。 ``--output-format conllu`` で UD 形式(CoNLL-U)、
-``--ud-unit luw`` で長単位の UD を出力します。
+コマンドラインでは ``--dep`` を付けます(モデルは ``dep_bccwj_bert_attn_onnx_int8`` 。 ``--dep-model`` で変更可)。
+``-f conllu`` で UD 形式(CoNLL-U)、 ``--ud-unit luw`` で長単位の UD を出力します。
 
 .. code-block:: sh
 
-    monaka parse bccwj_core_bigbird_cv0 国立国語研究所で日本語を研究している \
-        --dep-model dep_bccwj_bert_attn --output-format conllu --ud-unit luw
+    monaka 国立国語研究所で日本語を研究している --dep -f conllu --ud-unit luw
+
+.. code-block:: text
+
+    # sent_id = 0
+    # text = 国立国語研究所で日本語を研究している
+    1	国立国語研究所	国立国語研究所	PROPN	名詞-固有名詞-一般	_	5	obl	...
+    2	で	で	ADP	助詞-格助詞	_	1	case	...
+    3	日本語	日本語	NOUN	名詞-普通名詞-一般	_	5	obj	...
+    4	を	を	ADP	助詞-格助詞	_	3	case	...
+    5	研究し	研究する	VERB	動詞-一般-サ行変格	_	0	root	...
+    6	ている	ている	AUX	助動詞-上一段-ア行	_	5	aux	...
 
 * 係り受け解析のモデル・出力形式・cabocha2ud の準備: :ref:`dependency-parsing`
 * 短単位・長単位の UD の係り受けで使える属性(``children`` 、 ``subtree`` など)と注意点: :ref:`dsl-ud`
@@ -181,15 +196,14 @@ Python 3.11 以上が必要です。係り受け解析も試すため、extras �
 
 .. code-block:: sh
 
-    monaka download wabun     # 中古和文の UniDic
-    monaka parse heian_all_bigbird 今は昔竹取の翁といふものありけり --dic wabun --dep-model dep_genji_bccwj_attn --output-format cabocha
+    monaka 今は昔竹取の翁といふものありけり -m heian_all_bigbird -d wabun --dep-model dep_genji_bccwj_attn -f cabocha
 
 .. code-block:: python
 
     nlp = monaka.load("heian_all_bigbird", dic="wabun", dep_model="dep_genji_bccwj_attn")
 
 * 辞書とモデルの一覧: :ref:`unidic-dicts` 、 :ref:`model-download` 、 :ref:`pretrained-models`
-* 利用できるモデルとインストール状況は ``monaka models`` で確認できます
+* 利用できるモデルとインストール状況は ``monaka_cli models`` で確認できます(辞書も ``-d`` で指定すると自動でダウンロードされます)
 
 次に読む
 --------

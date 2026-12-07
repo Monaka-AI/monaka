@@ -26,7 +26,7 @@ pip install git+https://github.com/Monaka-AI/monaka.git
 | extra | 用途 |
 |-------|------|
 | `dep` | 文節係り受け解析 (`ufal.chu_liu_edmonds`) |
-| `onnx` | ONNX Runtime による推論と `monaka export-onnx` |
+| `onnx` | ONNX Runtime による推論と `monaka_cli export-onnx` |
 | `mcp` | MCP サーバー `monaka_mcp` (Python 3.11 以降) |
 | `train` | `monaka_train` によるモデルの学習 |
 | `doc` | ドキュメントのビルド |
@@ -37,9 +37,21 @@ pip install "monaka[dep,train]"
 
 ## 解析
 
-まず、適切な UniDic 辞書をダウンロードしてインストールします:
+`monaka` コマンドで文を解析します (GiNZA の `ginza` コマンドのような使い方です)。オプションを省略すると、現代語の ONNX (int8) モデル
+`bccwj_core_bigbird_onnx_int8` と UniDic 辞書 `gendai` を使い、どちらも初回に自動でダウンロードします:
 ```sh
-monaka download wabun
+monaka 今日はいい天気ですね                      # JSON
+monaka input.txt -f bunsetsu-split               # files (one sentence per line); stdin if no input is given
+echo 今日はいい天気ですね | monaka --dep -f conllu   # Bunsetsu dependency (dep_bccwj_bert_attn_onnx_int8) and UD
+monaka 今は昔竹取の翁といふものありけり -m heian_all_bigbird -d wabun   # another model and dictionary
+```
+それ以外の処理 (辞書・モデルのダウンロード、モデルの一覧、JSON-L ファイルの解析、ONNX への書き出し、評価など) は
+`monaka_cli` のサブコマンドで行います (例: `monaka_cli download wabun`、`monaka_cli models`)。
+`monaka_cli parse {model} ...` は `monaka -m {model} ...` の以前の形式です。
+
+UniDic 辞書をあらかじめダウンロードする場合は、次のようにします:
+```sh
+monaka_cli download wabun
 ```
 
 利用できる辞書 (x/y は、y が x の別名であることを表します):
@@ -64,7 +76,7 @@ monaka download wabun
 辞書は辞書フォルダ (既定は `~/.cache/monaka`。[辞書とモデルのフォルダ](#辞書とモデルのフォルダ) を参照) に保存されます。
 システムにインストール済みの UniDic 辞書を使うこともでき、そのパスを `--dic` に指定します:
 ```sh
-monaka parse {model} 今日はいい天気ですね --dic /usr/local/lib/mecab/dic/unidic
+monaka -m {model} 今日はいい天気ですね --dic /usr/local/lib/mecab/dic/unidic
 ```
 
 ### 辞書とモデルのフォルダ
@@ -80,16 +92,16 @@ UniDic 辞書と Monaka のモデルを置くフォルダは、環境変数か�
 たとえば、辞書を共有の MeCab 辞書フォルダに置くには:
 ```sh
 export MONAKA_DIC_DIR=/usr/local/lib/mecab/dic
-monaka download wabun          # -> /usr/local/lib/mecab/dic/wabun
-monaka parse {model} 今は昔竹取の翁といふものありけり --dic wabun
+monaka_cli download wabun          # -> /usr/local/lib/mecab/dic/wabun
+monaka -m {model} 今は昔竹取の翁といふものありけり --dic wabun
 ```
 
 `--dic` には、辞書フォルダの中の辞書名か、辞書のフォルダへのパスを指定できます。
 以前の版の既定だった `monaka/resource` にインストールした辞書とモデルも、引き続き見つけられます。
 
-次に、parse コマンドを実行します:
+次に、`monaka` コマンドを実行します (`-m` を省略すると既定のモデルを使います):
 ```sh
-monaka parse {model} 今日はいい天気ですね
+monaka -m {model} 今日はいい天気ですね
 ```
 
 `{model}` には、モデル名 (例: `bccwj_core_bigbird`) か、モデルのフォルダへのパスを指定します。
@@ -137,14 +149,14 @@ monaka parse {model} 今日はいい天気ですね
 出力形式 ("bunsetu-split" や "luw-split") を指定できます:
 
 ```sh
-monaka parse {model} 今日はいい天気ですね --output-format bunsetu-split
+monaka -m {model} 今日はいい天気ですね --output-format bunsetu-split
 
 今日は いい 天気ですね
 ```
 
 MeCab 互換の形式も指定できます:
 ```sh
-monaka parse {model} 今日はいい天気ですね --output-format mecab
+monaka -m {model} 今日はいい天気ですね --output-format mecab
 
 今日    キョー  キョウ  今日    名詞-普通名詞-副詞可能  *       *       *       名詞-普通名詞-一般      B
 は      ワ      ハ      は      助詞-係助詞     *       *       *       助詞-係助詞     I
@@ -157,7 +169,7 @@ EOS
 
 MeCab の出力フォーマット文字列も使えます:
 ```sh
-monaka parse {model} 今日はいい天気ですね --output-format mecab --node-format "%m,%f[0,1,2],%l,%b\n" --eos-format "\n"
+monaka -m {model} 今日はいい天気ですね --output-format mecab --node-format "%m,%f[0,1,2],%lP,%b\n" --eos-format "\n"
 
 今日,名詞,普通名詞,副詞可能,名詞-普通名詞-一般,B
 は,助詞,係助詞,*,助詞-係助詞,I
@@ -177,7 +189,7 @@ monaka parse {model} 今日はいい天気ですね --output-format mecab --node
 `--dep-model` を付けると、長単位・文節の解析に続けて文節係り受けを解析します (`dep` extra が必要です: `pip install "monaka[dep]"`)。
 係り受け解析モデル (約 2GB) は自動でダウンロードされます。出力形式は `jsonl` (既定)、`cabocha`、`conllu`、`ud`、`excabocha` です。
 ```sh
-monaka parse {model} 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format cabocha
+monaka -m {model} 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format cabocha
 
 #! DOCATTR	<sent_id># sent_id = 0</sent_id>
 * 0 2D
@@ -198,13 +210,13 @@ EOS
 係り受け関係のラベル (`nsubj`、`obj`、`case` など) が BCCWJ の規則で付きます (`--cabocha2ud-conf` で別の規則を選べます)。
 `--ud-unit suw` (既定) で短単位の UD を、`--ud-unit luw` で長単位の UD を出力します。
 cabocha2ud は PyPI にないため、初めて使うときに Monaka が GitHub のリポジトリから pip でインストールし (git が必要です)、
-変換規則を `~/.cache/monaka/cabocha2ud` に取得します。`monaka download cabocha2ud` で前もって行うこともできます:
+変換規則を `~/.cache/monaka/cabocha2ud` に取得します。`monaka_cli download cabocha2ud` で前もって行うこともできます:
 ```sh
-monaka download cabocha2ud   # optional
-monaka parse {model} 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format conllu --ud-unit luw
+monaka_cli download cabocha2ud   # optional
+monaka -m {model} 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format conllu --ud-unit luw
 ```
 `ud` は cabocha2ud を使わない、短単位の簡易な CoNLL-U 変換です (各文節の主辞は品詞から選びます)。
-`monaka predict-dep` は、文節に区切り済みの JSON-L を入力として解析します (`docs/source/03_predict.rst` を参照)。
+`monaka_cli predict-dep` は、文節に区切り済みの JSON-L を入力として解析します (`docs/source/03_predict.rst` を参照)。
 
 ## Python API (パイプライン DSL)
 
@@ -355,15 +367,15 @@ claude mcp add --transport http monaka https://<host>/mcp --header "Authorizatio
 学習済みモデルは https://github.com/Monaka-AI/datastore で公開しています。
 利用できるモデルとインストール済みのモデルの一覧:
 ```sh
-monaka models
+monaka_cli models
 ```
 
 モデルを前もってダウンロードする (モデルは `<モデルフォルダ>/<モデル名>` に保存されます。モデルフォルダの既定は `~/.cache/monaka` で、`--model-dir` か `MONAKA_MODEL_DIR` で変えられます):
 ```sh
-monaka download bccwj_core_bigbird
+monaka_cli download bccwj_core_bigbird
 ```
 ダウンロードし直すには `--force` を付けます。
-この手順は省略できます。`monaka parse` と `monaka predict` は、モデルがインストールされていなければ自動でダウンロードします。
+この手順は省略できます。`monaka` と `monaka_cli predict` は、モデルがインストールされていなければ自動でダウンロードします。
 
 利用できるモデル:
 | 名前 | 説明 | ライセンス |
@@ -381,8 +393,8 @@ monaka download bccwj_core_bigbird
 フォルダに複数のサブモデル (例: `cv_0`、`cv_1`、... や `sd_0`、`sd_1`、...) を含むモデルは、自動でアンサンブルされます。
 名前かパスをコンマで区切って並べ、モデルを明示的に組み合わせることもできます:
 ```sh
-monaka parse bccwj_core_bigbird_cv0,bccwj_core_bigbird_cv1 今日はいい天気ですね
-monaka predict bccwj_core_bigbird input.jsonl --device 0
+monaka -m bccwj_core_bigbird_cv0,bccwj_core_bigbird_cv1 今日はいい天気ですね
+monaka_cli predict bccwj_core_bigbird input.jsonl --device 0
 ```
 `predict` の入力は、各行に `"sentence"` フィールドを持つ JSON-L ファイルです。
 
@@ -390,9 +402,9 @@ monaka predict bccwj_core_bigbird input.jsonl --device 0
 モデルを ONNX に書き出して int8 に量子化すると、CPU での推論が速くなります (`onnx` extra が必要: `pip install "monaka[onnx]"`)。
 アンサンブルのメンバーはまとめて 1 つの `model.onnx` に書き出され、出力先のフォルダはモデル名として使えます:
 ```sh
-monaka export-onnx bccwj_core_bigbird ~/.cache/monaka/bccwj_core_bigbird_onnx_int8 --int8
-monaka export-onnx dep_bccwj_bert_attn ~/.cache/monaka/dep_bccwj_bert_attn_onnx_int8 --int8 --dep
-monaka parse bccwj_core_bigbird_onnx_int8 今日はいい天気ですね --dep-model dep_bccwj_bert_attn_onnx_int8
+monaka_cli export-onnx bccwj_core_bigbird ~/.cache/monaka/bccwj_core_bigbird_onnx_int8 --int8
+monaka_cli export-onnx dep_bccwj_bert_attn ~/.cache/monaka/dep_bccwj_bert_attn_onnx_int8 --int8 --dep
+monaka -m bccwj_core_bigbird_onnx_int8 今日はいい天気ですね --dep-model dep_bccwj_bert_attn_onnx_int8
 ```
 現代語 50 文 (Apple M2、2 スレッド) で、長単位・文節解析と係り受け解析は int8 の ONNX で 1 文あたり約 0.22 秒でした
 (PyTorch では約 1.06 秒)。長単位・文節の結果は同じで、係り先は 318 中 317 が一致しました。

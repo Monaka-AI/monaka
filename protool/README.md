@@ -1,12 +1,12 @@
 # protool: 短単位ファイルの長単位解析 UI
 
 短単位 (SUW) 情報の入った CSV / TSV / Excel (xlsx) ファイルをブラウザからアップロードし、
-`monaka predict-bccwj` と同じ処理で文節境界と長単位 (LUW) の情報を付与する Web UI です (Streamlit)。
+`monaka_cli predict-bccwj` と同じ処理で文節境界と長単位 (LUW) の情報を付与する Web UI です (Streamlit)。
 
 - 推論は monaka の `EnsemblePredictor.predict_raw` と `bccwj` / `bcpexport` の Encoder をそのまま使います。
 - 文への分割 (`to_sentence` / `monaka_loader`)、列の並び (`SUW_LIST` / `BCPEXPORT_LIST`)、
   モデル名の解決 (`resolve_model_dirs`) も `monaka.cli` のものを使います。
-- TSV (見出し行なし) を入力したときの出力は、`monaka predict-bccwj` の出力とバイト単位で同じです。
+- TSV (見出し行なし) を入力したときの出力は、`monaka_cli predict-bccwj` の出力とバイト単位で同じです。
 
 ## セットアップ
 
@@ -35,11 +35,11 @@ model_dir = "/opt/monaka/models"
 長単位解析モデルが入っていなければ、設定したモデル置き場にダウンロードします:
 
 ```bash
-monaka download bccwj_core_bigbird --model-dir /opt/monaka/models   # model_dir が空なら --model-dir は不要
+monaka_cli download bccwj_core_bigbird --model-dir /opt/monaka/models   # model_dir が空なら --model-dir は不要
 ```
 
 (`bccwj_core_bigbird` は 3 つの CV モデル `bccwj_core_bigbird_cv0`〜`cv2` のアンサンブルです。
-一覧は `monaka models`。UI の「未インストールのモデルをダウンロードする」をオンにして実行しても取得できます。)
+一覧は `monaka_cli models`。UI の「未インストールのモデルをダウンロードする」をオンにして実行しても取得できます。)
 
 ## 起動
 

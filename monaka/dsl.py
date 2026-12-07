@@ -916,7 +916,7 @@ class Doc:
     def format(self, name: str = "jsonl", **kwargs) -> str:
         """Monaka の出力形式 (:py:class:`~monaka.predictor.Encoder`) で文字列にする
 
-        name には ``monaka parse --output-format`` と同じ名前 (jsonl, mecab, bunsetsu-split,
+        name には ``monaka --output-format`` と同じ名前 (jsonl, mecab, bunsetsu-split,
         luw-split, csv, cabocha など) を指定できる。係り受け解析を行っている場合は、
         "conllu" (UD 形式) と "cabocha" は係り受けを含む形式で出力する。
         kwargs は Encoder に渡される (mecab の node_format など)。

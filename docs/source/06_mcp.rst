@@ -15,13 +15,13 @@ Python 3.11 以上が必要です。 ``mcp`` extra を付けてインストー�
 
     pip install "monaka[mcp,dep]"
 
-解析に使う UniDic 辞書は、あらかじめ ``monaka download`` でインストールしておきます
+解析に使う UniDic 辞書は、あらかじめ ``monaka_cli download`` でインストールしておきます
 (辞書・モデルの置き場所は :ref:`data-dirs` と同じ設定に従います)。
 
 .. code-block:: sh
 
-    monaka download gendai
-    monaka download wabun
+    monaka_cli download gendai
+    monaka_cli download wabun
 
 ツール
 =======
