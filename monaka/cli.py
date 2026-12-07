@@ -497,7 +497,7 @@ DEFAULT_NODE_FORMAT = '%m\t%f[9]\t%f[6]\t%f[7]\t%F-[0,1,2,3]\t%f[4]\t%f[5]\t%f[1
 DEFAULT_UNK_FORMAT = '%m\t%m\t%m\t%m\tUNK\t%f[4]\t%f[5]\t\n'
 
 DEP_MODEL_HELP = ("係り受け解析モデル (例: dep_bccwj_bert_attn)。指定すると文節係り受け解析も行う。"
-                  "出力形式は jsonl, cabocha, conllu, ud, excabocha")
+                  "出力形式は jsonl, tree, cabocha, conllu, ud, excabocha")
 UD_UNIT_HELP = "conllu の語の単位。suw (短単位) か luw (長単位)"
 CABOCHA2UD_DIR_HELP = ("conllu への変換に使う cabocha2ud 置き場 (変換規則 conf/ を置くフォルダ。clone したフォルダも指定可) "
                        "(省略時は $MONAKA_CABOCHA2UD_DIR、なければ ~/.cache/monaka/cabocha2ud)")
@@ -625,9 +625,10 @@ def monaka_main(
         dep: bool = typer.Option(False, "--dep",
                                  help=f"文節係り受け解析も行う (モデルは {DEFAULT_DEP_MODEL}。--dep-model で変更可)"),
         dep_model: Optional[str] = typer.Option(None, "--dep-model", help=DEP_MODEL_HELP),
-        output_format: str = typer.Option("jsonl", "-f", "--output-format",
-                                          help="出力形式 (jsonl, bunsetsu-split, luw-split, mecab, csv, cabocha など。"
-                                               "係り受け解析時は jsonl, cabocha, conllu, ud, excabocha)"),
+        output_format: Optional[str] = typer.Option(
+            None, "-f", "--output-format",
+            help="出力形式。省略時は mecab (長単位境界・文節境界の列付き)、係り受け解析時は tree (CaboCha の係り受け表示)。"
+                 "ほかに jsonl, bunsetsu-split, luw-split, csv, cabocha など。係り受け解析時は jsonl, tree, cabocha, conllu, ud, excabocha"),
         dic: str = typer.Option(DEFAULT_DIC, "-d", "--dic",
                                 help="UniDic 辞書名 (gendai, wabun など) か辞書フォルダへのパス。未インストールなら自動でダウンロードする"),
         device: str = typer.Option("cpu", "--device", help='"cpu" または GPU 番号'),
@@ -649,12 +650,17 @@ def monaka_main(
 
     モデルを省略すると現代語の ONNX (int8) モデル (bccwj_core_bigbird_onnx_int8) を、辞書を省略すると現代書き言葉の UniDic (gendai) を使う。どちらも未インストールなら初回に自動でダウンロードする。
 
+    出力形式を省略すると、語の解析は MeCab 形式 (各行の最後の 2 列が長単位境界と文節境界。B が先頭)、
+    係り受け解析 (--dep) は CaboCha の係り受け表示 (tree) で出力する。
+
     例: monaka 今日はいい天気ですね / monaka input.txt -f bunsetsu-split / echo 今日はいい天気ですね | monaka --dep -f conllu
 
     辞書・モデルのダウンロード、モデルの一覧、JSON-L ファイルの解析などは monaka_cli コマンドで行う。
     """
     if dep_model is None and dep:
         dep_model = DEFAULT_DEP_MODEL
+    if output_format is None:
+        output_format = "tree" if dep_model is not None else "mecab"
     if tokenizer == "mecab":
         _ensure_dic(dic, dic_dir)
     _run_parse(model, _read_inputs(inputs), device=device, batch=batch, output_format=output_format,
@@ -677,7 +683,7 @@ def main():
     main_app(prog_name="monaka")
 
 
-DEP_OUTPUT_FORMATS = ("jsonl", "cabocha", "conllu", "ud", "excabocha")
+DEP_OUTPUT_FORMATS = ("jsonl", "tree", "cabocha", "conllu", "ud", "excabocha")
 CONLLU_BUFFER = 1000 # cabocha2ud をまとめて実行する文の数
 
 
@@ -726,7 +732,7 @@ def _parse_with_dep(model: str, dep_model: str, inputs: List[str], device: str, 
             print(json.dumps(res, ensure_ascii=False))
         elif doc._dep_raw is None:
             # 空文など係り受け解析の対象にならなかった文
-            print("EOS" if output_format == "cabocha" else "")
+            print("EOS" if output_format in ("cabocha", "tree") else "")
         else:
             # sent_id は内部のバッチごとの番号なので、入力全体での文番号に置き換える
             doc._dep_raw["sent_id"] = i

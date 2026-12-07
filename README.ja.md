@@ -40,11 +40,30 @@ pip install "monaka[dep,train]"
 `monaka` コマンドで文を解析します (GiNZA の `ginza` コマンドのような使い方です)。オプションを省略すると、現代語の ONNX (int8) モデル
 `bccwj_core_bigbird_onnx_int8` と UniDic 辞書 `gendai` を使い、どちらも初回に自動でダウンロードします:
 ```sh
-monaka 今日はいい天気ですね                      # JSON
+monaka 今日はいい天気ですね                      # MeCab format with LUW / Bunsetsu boundaries (last 2 columns)
 monaka input.txt -f bunsetsu-split               # files (one sentence per line); stdin if no input is given
-echo 今日はいい天気ですね | monaka --dep -f conllu   # Bunsetsu dependency (dep_bccwj_bert_attn_onnx_int8) and UD
+monaka 子供が図書館で借りた本を読んでいる --dep     # Bunsetsu dependency tree like CaboCha (dep_bccwj_bert_attn_onnx_int8)
+echo 今日はいい天気ですね | monaka --dep -f conllu   # UD (CoNLL-U)
 monaka 今は昔竹取の翁といふものありけり -m heian_all_bigbird -d wabun   # another model and dictionary
 ```
+```text
+$ monaka 今日はいい天気ですね
+今日	キョー	キョウ	今日	名詞-普通名詞-副詞可能	*	*	*	B	B
+は	ワ	ハ	は	助詞-係助詞	*	*	*	B	I
+いい	イー	ヨイ	良い	形容詞-非自立可能	形容詞	連体形-一般	*	B	B
+天気	テンキ	テンキ	天気	名詞-普通名詞-一般	*	*	*	B	B
+です	デス	デス	です	助動詞	助動詞-デス	終止形-一般	*	B	I
+ね	ネ	ネ	ね	助詞-終助詞	*	*	*	B	I
+EOS
+$ monaka 子供が図書館で借りた本を読んでいる --dep
+子供が-------D
+図書館で-D   |
+    借りた-D |
+        本を-D
+    読んでいる
+EOS
+```
+MeCab 形式の列は、表層形、発音形、語彙素読み、語彙素、品詞、活用型、活用形、語頭変化型、長単位境界、文節境界です (`B` が先頭)。
 それ以外の処理 (辞書・モデルのダウンロード、モデルの一覧、JSON-L ファイルの解析、ONNX への書き出し、評価など) は
 `monaka_cli` のサブコマンドで行います (例: `monaka_cli download wabun`、`monaka_cli models`)。
 `monaka_cli parse {model} ...` は `monaka -m {model} ...` の以前の形式です。
@@ -99,9 +118,9 @@ monaka -m {model} 今は昔竹取の翁といふものありけり --dic wabun
 `--dic` には、辞書フォルダの中の辞書名か、辞書のフォルダへのパスを指定できます。
 以前の版の既定だった `monaka/resource` にインストールした辞書とモデルも、引き続き見つけられます。
 
-次に、`monaka` コマンドを実行します (`-m` を省略すると既定のモデルを使います):
+次に、`monaka` コマンドを実行します (`-m` を省略すると既定のモデルを使います。`-f jsonl` で JSON を出力します):
 ```sh
-monaka -m {model} 今日はいい天気ですね
+monaka -m {model} 今日はいい天気ですね -f jsonl
 ```
 
 `{model}` には、モデル名 (例: `bccwj_core_bigbird`) か、モデルのフォルダへのパスを指定します。
@@ -187,7 +206,8 @@ monaka -m {model} 今日はいい天気ですね --output-format mecab --node-fo
 ### 文節係り受け解析
 
 `--dep-model` を付けると、長単位・文節の解析に続けて文節係り受けを解析します (`dep` extra が必要です: `pip install "monaka[dep]"`)。
-係り受け解析モデル (約 2GB) は自動でダウンロードされます。出力形式は `jsonl` (既定)、`cabocha`、`conllu`、`ud`、`excabocha` です。
+係り受け解析モデル (約 2GB) は自動でダウンロードされます (`--dep` では ONNX のモデル `dep_bccwj_bert_attn_onnx_int8` (約 560MB) を使います)。
+出力形式は `tree` (`monaka` の既定。`cabocha -f0` のような係り受けの木)、`jsonl` (`monaka_cli parse` の既定)、`cabocha`、`conllu`、`ud`、`excabocha` です。
 ```sh
 monaka -m {model} 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format cabocha
 

@@ -316,6 +316,27 @@ ONNX Runtime のスレッド数は環境変数 ``MONAKA_ONNX_THREADS`` で指定
     echo 今日はいい天気ですね | monaka
     monaka 今日はいい天気ですね -m bccwj_core_bigbird -d gendai     # モデル・辞書を指定する
 
+出力形式(``-f``)を省略すると、短単位ごとに1行の MeCab 形式で、長単位境界と文節境界の列を付けて出力します
+(列は ``--node-format`` で変えられます。 :ref:`mecab-format` を参照)。
+
+.. code-block:: text
+
+    今日	キョー	キョウ	今日	名詞-普通名詞-副詞可能	*	*	*	B	B
+    は	ワ	ハ	は	助詞-係助詞	*	*	*	B	I
+    いい	イー	ヨイ	良い	形容詞-非自立可能	形容詞	連体形-一般	*	B	B
+    天気	テンキ	テンキ	天気	名詞-普通名詞-一般	*	*	*	B	B
+    です	デス	デス	です	助動詞	助動詞-デス	終止形-一般	*	B	I
+    ね	ネ	ネ	ね	助詞-終助詞	*	*	*	B	I
+    EOS
+
+各行は、表層形、発音形、語彙素読み、語彙素、品詞、活用型、活用形、語頭変化型、長単位境界、文節境界(最後の 2 列。 ``B`` が長単位・文節の先頭、 ``I`` がそれ以外)です。
+
+``-f jsonl`` では JSON で出力します(``monaka_cli parse`` の既定)。
+
+.. code-block:: sh
+
+    monaka 今日はいい天気ですね -f jsonl
+
 .. code-block:: json
 
     {
@@ -351,7 +372,7 @@ JSON-L ファイルの解析 (predict)
 
     monaka_cli predict bccwj_core_bigbird input.jsonl --device 0 --batch 16 > output.jsonl
 
-オプションは ``monaka`` と同じです。
+オプションは ``monaka_cli parse`` と同じです。
 
 .. _dependency-parsing:
 
@@ -362,6 +383,24 @@ JSON-L ファイルの解析 (predict)
 文節係り受け解析を行います。係り受け解析には extras の ``dep`` が必要です(``pip install "monaka[dep]"``)。
 ``--dep`` では現代語の ONNX (int8) モデル ``dep_bccwj_bert_attn_onnx_int8`` (約 560MB)を使います。
 モデル名を指定した場合、未インストールであれば自動でダウンロードされます(PyTorch のモデルは各約2GB)。
+
+``monaka`` で出力形式を省略すると、CaboCha の係り受け表示(``cabocha -f0``)と同じように、文節の係り受けを木で表示します
+(``tree`` 形式)。各文節から ``-`` をたどった ``D`` の位置にある文節が係り先です。
+
+.. code-block:: sh
+
+    monaka 子供が図書館で借りた本を読んでいる --dep
+
+.. code-block:: text
+
+    子供が-------D
+    図書館で-D   |
+        借りた-D |
+            本を-D
+        読んでいる
+    EOS
+
+CaboCha 形式などで出力する場合は ``-f`` で指定します。
 
 .. code-block:: sh
 
@@ -397,7 +436,9 @@ JSON-L ファイルの解析 (predict)
      - 説明
    * - jsonl
      - 長単位・文節境界解析の JSON に、文節(``bunsetsu``)、文節の係り受け(``dependency``)、
-       短単位ごとのラベル(``rel``)を加えたもの。デフォルト。
+       短単位ごとのラベル(``rel``)を加えたもの。 ``monaka_cli parse`` のデフォルト。
+   * - tree
+     - CaboCha の係り受け表示(``cabocha -f0``)と同じ形式で、文節の係り受けを木で表示します。 ``monaka`` のデフォルト。
    * - cabocha
      - CaboCha 形式。文節行は ``* 文節番号 係り先D`` (根の係り先は ``-1``)
    * - conllu
@@ -494,13 +535,13 @@ cabocha2ud に渡す長単位の素性のうち、活用型・活用形は長単
    * - 指定名
      - 説明
    * - jsonl
-     - JSON 形式(1文1行)。デフォルト。文節・長単位のスパン(``chunk_span`` 、 ``luw_span`` など)も出力されます。
+     - JSON 形式(1文1行)。 ``monaka_cli parse`` のデフォルト。文節・長単位のスパン(``chunk_span`` 、 ``luw_span`` など)も出力されます。
    * - bunsetsu-split
      - 文節ごとに空白で区切ったテキスト
    * - luw-split
      - 長単位ごとに空白で区切ったテキスト
    * - mecab
-     - MeCab 互換の形式。 ``--node-format`` などで出力内容を変更できます。
+     - MeCab 互換の形式。 ``monaka`` のデフォルトで、既定では各行の最後の 2 列が長単位境界と文節境界です。 ``--node-format`` などで出力内容を変更できます。
    * - csv
      - 短単位、品詞、活用形、長単位品詞、文節境界の CSV
    * - cabocha
@@ -571,8 +612,8 @@ MeCab 形式のフォーマット指定
      - 8
      - バッチサイズ。GPU のメモリが不足する場合は小さくしてください。
    * - ``-f`` / ``--output-format``
-     - jsonl
-     - 出力形式(上記参照)。 ``monaka_cli parse`` では ``-f`` は使えません。
+     - mecab(係り受け解析時は tree)
+     - 出力形式(上記参照)。 ``monaka_cli parse`` ではデフォルトが jsonl で、 ``-f`` は使えません。
    * - ``--tokenizer``
      - mecab
      - 短単位解析器

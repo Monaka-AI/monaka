@@ -538,6 +538,68 @@ class CabochaDepEncoder(DepEncoder):
         return '\n'.join(out)
 
 
+def _display_width(text: str) -> int:
+    """端末での表示幅 (全角文字は 2、それ以外は 1)"""
+    import unicodedata
+    return sum(2 if unicodedata.east_asian_width(ch) in ("F", "W") else 1 for ch in text)
+
+
+@DepEncoder.register("tree")
+class TreeDepEncoder(DepEncoder):
+    """CaboCha の係り受け表示形式 (cabocha -f0) のように、文節の係り受けを木で表示するエンコーダ
+
+    各文節を右寄せで並べ、係り先の文節までを ``-`` 、係り先を ``D`` 、それより前の文節から
+    右側の文節への係り受けが通る位置を ``|`` で表す::
+
+          今日は-----D
+              いい---D
+            天気ですね
+        EOS
+
+    :py:class:`~Registrable` で呼び出す際は"tree"
+    """
+
+    def encode(self, original, **kwargs) -> str:
+        """
+        Args:
+            original (Dict): モデル推論結果の辞書データ (bid, tokens, dependency を使う)
+
+        Returns:
+            str: 木の表示 (最後の行は EOS)
+        """
+        texts: List[str] = list()
+        pbid = None
+        for bid, token in zip(original['bid'], original['tokens']):
+            if bid != pbid:
+                texts.append("")
+                pbid = bid
+            texts[-1] += token.strip()
+        n = len(texts)
+        deps = original['dependency']
+        heads = list()
+        for i in range(n):
+            h = deps[i]['head'] if i < len(deps) else -1
+            heads.append(h if i < h < n else -1)  # 根や左向きの係り先は表示しない
+        widths = [_display_width(t) for t in texts]
+        total = max((w + 2 * (n - 1 - i) for i, w in enumerate(widths)), default=0)
+        out = list()
+        for i in range(n):
+            line = " " * (total - 2 * (n - 1 - i) - widths[i]) + texts[i]
+            h = heads[i]
+            for j in range(i + 1, n):
+                if h >= 0 and j < h:
+                    line += "--"
+                elif j == h:
+                    line += "-D"
+                elif any(heads[k] == j for k in range(i)):
+                    line += " |"  # 上の文節から j への係り受けが通る
+                else:
+                    line += "  "
+            out.append(line.rstrip())
+        out.append("EOS")
+        return "\n".join(out)
+
+
 def _csv_join(cols: List[str]) -> str:
     # cabocha2ud は素性を CSV として読むので、コンマを含む素性はクォートする
     buf = io.StringIO()
