@@ -6,7 +6,7 @@ fugashi[unidic]
 ipadic
 tqdm
 registrable
-transformers
+transformers>=5.17.0,<6
 tensorboard
 #setencepiece==0.2.0
 accelerate
