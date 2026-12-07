@@ -1,6 +1,7 @@
 # Monaka MCP サーバー (CPU / ONNX int8)
 #
-# モデル (ONNX int8) ・現代語 UniDic・Hugging Face のトークナイザはビルド時に取得してイメージに含める。
+# モデル (ONNX int8) ・現代語 UniDic・Hugging Face のトークナイザ・cabocha2ud (UD 形式への変換) は
+# ビルド時に取得してイメージに含める。
 # 実行時は外部にアクセスしない (コールドスタートを短くするため)。
 
 FROM python:3.12-slim
@@ -11,7 +12,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     MONAKA_MODEL_DIR=/opt/monaka \
     MONAKA_DIC_DIR=/opt/monaka \
-    HF_HOME=/opt/monaka/hf
+    HF_HOME=/opt/monaka/hf \
+    MONAKA_CABOCHA2UD_DIR=/opt/monaka/cabocha2ud
 
 WORKDIR /app
 
@@ -22,11 +24,21 @@ COPY pyproject.toml README.md LICENSE ./
 COPY monaka ./monaka
 RUN pip install ".[dep,mcp,mcp-firestore]" onnxruntime
 
-# 辞書・モデルの取得と、トークナイザのキャッシュ (1回解析して Hugging Face から取得させる)
+# cabocha2ud (PyPI にないため GitHub から pip で入れる。git はそのときだけ使う)。
+# 実行のたびにソースをコンパイルしないよう、.pyc を作っておく
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git \
+ && monaka download cabocha2ud \
+ && python -m compileall -q "$MONAKA_CABOCHA2UD_DIR/cabocha2ud" \
+ && apt-get purge -y --auto-remove git \
+ && rm -rf /var/lib/apt/lists/*
+
+# 辞書・モデルの取得と、トークナイザのキャッシュ (1回解析して Hugging Face から取得させる)。
+# UD 形式への変換も1回試す
 RUN monaka download gendai \
  && monaka download bccwj_core_bigbird_onnx_int8 \
  && monaka download dep_bccwj_bert_attn_onnx_int8 \
- && MONAKA_MCP_DICTIONARIES=gendai python -c "import anyio; from monaka import mcpserver as m; print(anyio.run(m.parse, '今日はいい天気ですね。'))" \
+ && MONAKA_MCP_DICTIONARIES=gendai python -c "import anyio; from monaka import mcpserver as m; print(anyio.run(m.parse, '今日はいい天気ですね。')); print(anyio.run(m.parse, '今日はいい天気ですね。', 'gendai', 'conllu'))" \
  && chmod -R a+rX /opt/monaka
 
 ENV HF_HUB_OFFLINE=1 \
