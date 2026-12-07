@@ -145,7 +145,7 @@ def ensure_cabocha2ud(cabocha2ud_dir: Optional[str] = None, auto_install: bool =
         str: cabocha2ud 置き場
     """
     base = get_cabocha2ud_dir(cabocha2ud_dir)
-    hint = f"Run `monaka download cabocha2ud`, or install it with: pip install \"{CABOCHA2UD_PIP_SPEC}\""
+    hint = f"Run `monaka_cli download cabocha2ud`, or install it with: pip install \"{CABOCHA2UD_PIP_SPEC}\""
     if force or not is_cabocha2ud_installed():
         if not auto_install:
             raise FileNotFoundError(f"cabocha2ud is not installed. {hint}")

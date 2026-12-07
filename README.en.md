@@ -24,7 +24,7 @@ Optional features are installed with extras:
 | extra | for |
 |-------|-----|
 | `dep` | Bunsetsu dependency parsing (`ufal.chu_liu_edmonds`) |
-| `onnx` | ONNX Runtime inference and `monaka export-onnx` |
+| `onnx` | ONNX Runtime inference and `monaka_cli export-onnx` |
 | `mcp` | MCP server `monaka_mcp` (Python 3.10+) |
 | `train` | training models with `monaka_train` |
 | `doc` | building the documentation |
@@ -35,9 +35,21 @@ pip install "monaka[dep,train]"
 
 ## Parse
 
-First, download  and install appropriate UniDic dictionary:
+`monaka` parses sentences (like the `ginza` command of GiNZA). Without options it uses the modern Japanese ONNX (int8) model
+`bccwj_core_bigbird_onnx_int8` and the UniDic dictionary `gendai`, both downloaded automatically on first use:
 ```sh
-monaka download wabun
+monaka 今日はいい天気ですね                      # JSON
+monaka input.txt -f bunsetsu-split               # files (one sentence per line); stdin if no input is given
+echo 今日はいい天気ですね | monaka --dep -f conllu   # Bunsetsu dependency (dep_bccwj_bert_attn_onnx_int8) and UD
+monaka 今は昔竹取の翁といふものありけり -m heian_all_bigbird -d wabun   # another model and dictionary
+```
+Other tasks (downloading dictionaries and models, listing models, parsing JSON-L files, exporting to ONNX, evaluation, ...)
+are subcommands of `monaka_cli` (e.g. `monaka_cli download wabun`, `monaka_cli models`).
+`monaka_cli parse {model} ...` is the previous form of `monaka -m {model} ...`.
+
+To download a UniDic dictionary in advance:
+```sh
+monaka_cli download wabun
 ```
 
 Available dictionaries: (x/y means y is alternative of x.)
@@ -62,7 +74,7 @@ Available dictionaries: (x/y means y is alternative of x.)
 Dictionaries are stored in the dictionary directory (`~/.cache/monaka` by default; see [Dictionary and model directories](#dictionary-and-model-directories)).
 You can also use a UniDic dictionary that is already installed on your system by passing its path to `--dic`:
 ```sh
-monaka parse {model} 今日はいい天気ですね --dic /usr/local/lib/mecab/dic/unidic
+monaka -m {model} 今日はいい天気ですね --dic /usr/local/lib/mecab/dic/unidic
 ```
 
 ### Dictionary and model directories
@@ -78,16 +90,16 @@ The priority is: command option > environment variable > `~/.cache/monaka` (defa
 For example, to keep dictionaries in a shared MeCab dictionary directory:
 ```sh
 export MONAKA_DIC_DIR=/usr/local/lib/mecab/dic
-monaka download wabun          # -> /usr/local/lib/mecab/dic/wabun
-monaka parse {model} 今は昔竹取の翁といふものありけり --dic wabun
+monaka_cli download wabun          # -> /usr/local/lib/mecab/dic/wabun
+monaka -m {model} 今は昔竹取の翁といふものありけり --dic wabun
 ```
 
 `--dic` accepts either a dictionary name in the dictionary directory or a path to a dictionary directory.
 Dictionaries and models that were installed in `monaka/resource` (the default of earlier versions) are still found.
 
-Then, call parse command:
+Then, call the `monaka` command (`-m` can be omitted to use the default model):
 ```sh
-monaka parse {model} 今日はいい天気ですね
+monaka -m {model} 今日はいい天気ですね
 ```
 
 `{model}` is either a model name (e.g. `bccwj_core_bigbird`) or a path to a model directory.
@@ -135,14 +147,14 @@ output:
 You can specify output format ("bunsetsu-split" and "luw-split" )
 
 ```sh
-monaka parse {model} 今日はいい天気ですね --output-format bunsetu-split
+monaka -m {model} 今日はいい天気ですね --output-format bunsetu-split
 
 今日は いい 天気ですね
 ```
 
 You can also specify MeCab compatible format:
 ```sh
-monaka parse {model} 今日はいい天気ですね --output-format mecab
+monaka -m {model} 今日はいい天気ですね --output-format mecab
 
 今日    キョー  キョウ  今日    名詞-普通名詞-副詞可能  *       *       *       名詞-普通名詞-一般      B
 は      ワ      ハ      は      助詞-係助詞     *       *       *       助詞-係助詞     I
@@ -155,7 +167,7 @@ EOS
 
 You can use MeCab formatting strings:
 ```sh
-monaka parse {model} 今日はいい天気ですね --output-format mecab --node-format "%m,%f[0,1,2],%l,%b\n" --eos-format "\n"
+monaka -m {model} 今日はいい天気ですね --output-format mecab --node-format "%m,%f[0,1,2],%lP,%b\n" --eos-format "\n"
 
 今日,名詞,普通名詞,副詞可能,名詞-普通名詞-一般,B
 は,助詞,係助詞,*,助詞-係助詞,I
@@ -175,7 +187,7 @@ monaka parse {model} 今日はいい天気ですね --output-format mecab --node
 Add `--dep-model` to parse Bunsetsu dependencies after LUW and Bunsetsu analysis (requires the `dep` extra: `pip install "monaka[dep]"`).
 The dependency model (about 2GB) is downloaded automatically. Output formats are `jsonl` (default), `cabocha`, `conllu`, `ud` and `excabocha`.
 ```sh
-monaka parse {model} 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format cabocha
+monaka -m {model} 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format cabocha
 
 #! DOCATTR	<sent_id># sent_id = 0</sent_id>
 * 0 2D
@@ -196,13 +208,13 @@ The `conllu` output is converted with [cabocha2ud](https://github.com/udjapanese
 relation labels (`nsubj`, `obj`, `case`, ...) by the BCCWJ rules (`--cabocha2ud-conf` selects others).
 `--ud-unit suw` (default) outputs SUW-based UD and `--ud-unit luw` outputs LUW-based UD.
 cabocha2ud is not on PyPI; on first use Monaka installs it from its GitHub repository with pip (git is required)
-and fetches its conversion rules to `~/.cache/monaka/cabocha2ud`. `monaka download cabocha2ud` does this in advance:
+and fetches its conversion rules to `~/.cache/monaka/cabocha2ud`. `monaka_cli download cabocha2ud` does this in advance:
 ```sh
-monaka download cabocha2ud   # optional
-monaka parse {model} 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format conllu --ud-unit luw
+monaka_cli download cabocha2ud   # optional
+monaka -m {model} 今日はいい天気ですね --dep-model dep_bccwj_bert_attn --output-format conllu --ud-unit luw
 ```
 `ud` is a simple SUW-based CoNLL-U conversion without cabocha2ud (the head word of each Bunsetsu is chosen from its PoS).
-`monaka predict-dep` parses JSON-L input that is already split into Bunsetsu (see `docs/source/03_predict.rst`).
+`monaka_cli predict-dep` parses JSON-L input that is already split into Bunsetsu (see `docs/source/03_predict.rst`).
 
 ## Python API (pipeline DSL)
 
@@ -353,15 +365,15 @@ See `docs/source/06_mcp.rst` for details.
 Trained models are published at https://github.com/Monaka-AI/datastore .
 List available and installed models:
 ```sh
-monaka models
+monaka_cli models
 ```
 
 Download a model in advance (models are stored in `<model directory>/<model name>`; the model directory is `~/.cache/monaka` by default and can be changed with `--model-dir` or `MONAKA_MODEL_DIR`):
 ```sh
-monaka download bccwj_core_bigbird
+monaka_cli download bccwj_core_bigbird
 ```
 Use `--force` to download a model again.
-You can skip this step: `monaka parse` and `monaka predict` download a model automatically when it is not installed.
+You can skip this step: `monaka` and `monaka_cli predict` download a model automatically when it is not installed.
 
 Available models:
 | name | description | License |
@@ -379,8 +391,8 @@ See the datastore repository for the latest list.
 A model whose directory contains several sub-models (e.g. `cv_0`, `cv_1`, ... or `sd_0`, `sd_1`, ...) is ensembled automatically.
 You can also combine models explicitly with a comma-separated list of names or paths:
 ```sh
-monaka parse bccwj_core_bigbird_cv0,bccwj_core_bigbird_cv1 今日はいい天気ですね
-monaka predict bccwj_core_bigbird input.jsonl --device 0
+monaka -m bccwj_core_bigbird_cv0,bccwj_core_bigbird_cv1 今日はいい天気ですね
+monaka_cli predict bccwj_core_bigbird input.jsonl --device 0
 ```
 The input of `predict` is a JSON-L file in which each line has a `"sentence"` field.
 
@@ -388,9 +400,9 @@ The input of `predict` is a JSON-L file in which each line has a `"sentence"` fi
 Models can be exported to ONNX and quantized to int8 for faster CPU inference (requires the `onnx` extra: `pip install "monaka[onnx]"`).
 All members of an ensemble are exported together into one `model.onnx`, and the output directory can be used as a model name:
 ```sh
-monaka export-onnx bccwj_core_bigbird ~/.cache/monaka/bccwj_core_bigbird_onnx_int8 --int8
-monaka export-onnx dep_bccwj_bert_attn ~/.cache/monaka/dep_bccwj_bert_attn_onnx_int8 --int8 --dep
-monaka parse bccwj_core_bigbird_onnx_int8 今日はいい天気ですね --dep-model dep_bccwj_bert_attn_onnx_int8
+monaka_cli export-onnx bccwj_core_bigbird ~/.cache/monaka/bccwj_core_bigbird_onnx_int8 --int8
+monaka_cli export-onnx dep_bccwj_bert_attn ~/.cache/monaka/dep_bccwj_bert_attn_onnx_int8 --int8 --dep
+monaka -m bccwj_core_bigbird_onnx_int8 今日はいい天気ですね --dep-model dep_bccwj_bert_attn_onnx_int8
 ```
 On 50 modern Japanese sentences (Apple M2, 2 threads), int8 ONNX took about 0.22 s per sentence for LUW/bunsetsu + dependency parsing
 (PyTorch: about 1.06 s), and gave the same LUW/bunsetsu results and 317 of 318 identical heads.

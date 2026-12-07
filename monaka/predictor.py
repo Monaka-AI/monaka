@@ -90,7 +90,7 @@ def resolve_dic(dic: str, dic_dir: Optional[str] = None) -> str:
             return os.path.abspath(c)
     raise FileNotFoundError(
         f"UniDic dictionary '{dic}' is not found in {get_dic_dir(dic_dir)}. "
-        f"Run `monaka download {dic}` or specify the dictionary directory with --dic-dir or ${DIC_DIR_ENV}.")
+        f"Run `monaka_cli download {dic}` or specify the dictionary directory with --dic-dir or ${DIC_DIR_ENV}.")
 
 
 class Decoder(Registrable):
@@ -2098,7 +2098,7 @@ class EnsemblePredictor:
         if has_onnx(model_dirs[0]):
             # ONNX に書き出したモデル (アンサンブルの全モデルを含む。monaka.onnx_util を参照)
             if len(model_dirs) > 1:
-                raise ValueError("an ONNX model cannot be ensembled with other models. export them together with `monaka export-onnx`")
+                raise ValueError("an ONNX model cannot be ensembled with other models. export them together with `monaka_cli export-onnx`")
             self.models.append(OnnxLUWModel(model_dirs[0]))
         for model_dir in (model_dirs if not self.models else []):
             model = LUWParserModel.by_name(self.config["model_name"]).from_config(self.config["model_config"], **self.config["dataeset_options"])
@@ -2601,7 +2601,7 @@ class DepPredictor:
         if has_onnx(model_dir):
             # ONNX に書き出したモデル (アンサンブルの全モデルを含み、forward と同じ出力を返す。monaka.onnx_util を参照)
             if len(self.model_dirs) > 1:
-                raise ValueError("an ONNX model cannot be ensembled with other models. export them together with `monaka export-onnx`")
+                raise ValueError("an ONNX model cannot be ensembled with other models. export them together with `monaka_cli export-onnx`")
             self.onnx_model = OnnxDepModel(model_dir)
             self.models.append(self.onnx_model)
         for d in (self.model_dirs if self.onnx_model is None else []):

@@ -33,6 +33,7 @@ dependencies = [
     "Flask",
     "conllu",
     "requests",
+    "onnxruntime",  # monaka コマンドの既定モデル (ONNX int8) の推論
 ]
 
 [project.optional-dependencies]
@@ -40,7 +41,7 @@ dependencies = [
 dep = ["ufal.chu_liu_edmonds"]
 # MCP サーバー (monaka_mcp)
 mcp = ["mcp>=1.30", "uvicorn"]  # CVE-2025-66416 (DNS リバインディング対策が既定で無効) 対策
-# ONNX Runtime による推論と、ONNX への書き出し (monaka export-onnx)
+# ONNX への書き出し (monaka_cli export-onnx)。ONNX Runtime による推論は標準でできる
 onnx = ["onnxruntime", "onnx"]
 # モデル学習 (monaka_train)
 train = ["tensorboard", "tqdm"]
@@ -53,7 +54,8 @@ Source = "https://github.com/Monaka-AI/monaka"
 Tracker = "https://github.com/Monaka-AI/monaka/issues"
 
 [project.scripts]
-monaka = "monaka.cli:app"
+monaka = "monaka.cli:main"  # 解析 (GiNZA の ginza コマンドのように、モデルを省略できる)
+monaka_cli = "monaka.cli:app"  # ダウンロード・モデル一覧・JSON-L の解析・評価などのサブコマンド
 monaka_train = "monaka.train_cli:app"
 monaka_server = "monaka.server:cmd"
 monaka_mcp = "monaka.mcpserver:main"

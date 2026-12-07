@@ -65,8 +65,11 @@ GPU を使う場合は、先に `PyTorch の公式手順 <https://pytorch.org/ge
    * - インターフェース
      - pip install時 
      - ローカルインストール時
-   * - 解析 
+   * - 解析
      - monaka
+     - (なし。 ``monaka/cli.py parse <モデル> <文>`` を使う)
+   * - ダウンロード・モデル一覧・JSON-L の解析など
+     - monaka_cli
      - monaka/cli.py
    * - 学習
      - monaka_train
@@ -89,15 +92,14 @@ GPU を使う場合は、先に `PyTorch の公式手順 <https://pytorch.org/ge
 
     pip install monaka
 
-    # 短単位解析に使う UniDic 辞書(現代書き言葉)をダウンロード(初回のみ)
-    monaka download gendai
+    # (省略可) 短単位解析に使う UniDic 辞書(現代書き言葉)を先にダウンロードしておく
+    monaka_cli download gendai
 
-辞書は ``~/.cache/monaka/gendai`` に保存されます。古典語を解析する場合は ``wabun`` (中古和文)など、
-対象に合った辞書をダウンロードしてください(辞書の一覧は :doc:`03_predict` を参照)。
-
-以下の例では、手軽に試せるよう1つのモデル ``bccwj_core_bigbird_cv0`` (約450MB)を使います。
-初回の解析時に自動でダウンロードされます。
-精度を重視する場合は、3つのモデルをアンサンブルする ``bccwj_core_bigbird`` を使ってください(ダウンロードは約3倍になります)。
+``monaka`` コマンドは、モデルを省略すると現代語の ONNX (int8) モデル ``bccwj_core_bigbird_onnx_int8`` (約560MB)を、
+辞書を省略すると現代書き言葉の UniDic ``gendai`` を使います。どちらも初回の解析時に自動でダウンロードされ、
+``~/.cache/monaka`` に保存されます。古典語を解析する場合は ``-d wabun`` (中古和文)など、
+対象に合った辞書を指定してください(辞書の一覧は :doc:`03_predict` を参照)。
+GPU で解析する場合や精度を重視する場合は、 ``-m bccwj_core_bigbird`` で PyTorch の3つのモデルのアンサンブルを使えます。
 
 2. コマンドラインで試す
 ------------------------
@@ -106,7 +108,7 @@ GPU を使う場合は、先に `PyTorch の公式手順 <https://pytorch.org/ge
 
 .. code-block:: sh
 
-    monaka parse bccwj_core_bigbird_cv0 今日はいい天気ですね
+    monaka 今日はいい天気ですね
 
 .. code-block:: json
 
@@ -124,12 +126,12 @@ GPU を使う場合は、先に `PyTorch の公式手順 <https://pytorch.org/ge
 .. code-block:: sh
 
     # 文節ごとに区切る
-    monaka parse bccwj_core_bigbird_cv0 今日はいい天気ですね --output-format bunsetsu-split
+    monaka 今日はいい天気ですね --output-format bunsetsu-split
     今日は いい 天気ですね
 
     # MeCab 形式 (表層形, 品詞, 長単位品詞, 文節境界)
-    monaka parse bccwj_core_bigbird_cv0 今日はいい天気ですね --output-format mecab \
-        --node-format "%m,%f[0,1,2],%l,%b\n" --eos-format "\n"
+    monaka 今日はいい天気ですね --output-format mecab \
+        --node-format "%m,%f[0,1,2],%lP,%b\n" --eos-format "\n"
     今日,名詞,普通名詞,副詞可能,名詞-普通名詞-一般,B
     は,助詞,係助詞,*,助詞-係助詞,I
     いい,形容詞,非自立可能,*,形容詞-一般,B
@@ -141,7 +143,7 @@ GPU を使う場合は、先に `PyTorch の公式手順 <https://pytorch.org/ge
 
 .. code-block:: sh
 
-    monaka parse bccwj_core_bigbird_cv0 input.txt --output-format bunsetsu-split > output.txt
+    monaka input.txt --output-format bunsetsu-split > output.txt
 
 3. Python (DSL) で試す
 -----------------------
@@ -152,7 +154,7 @@ GPU を使う場合は、先に `PyTorch の公式手順 <https://pytorch.org/ge
 
     import monaka.dsl as monaka
 
-    nlp = monaka.load("bccwj_core_bigbird_cv0", dic="gendai")
+    nlp = monaka.load("bccwj_core_bigbird_onnx_int8", dic="gendai")
     doc = nlp("今日はいい天気ですね")
 
     print([t.text for t in doc])                  # 短単位
@@ -179,15 +181,15 @@ GPU を使う場合は、先に `PyTorch の公式手順 <https://pytorch.org/ge
 ---------------------
 
 文節係り受け解析には extras の ``dep`` が必要です(``pip install "monaka[dep]"``)。
-係り受け解析モデル ``dep_bccwj_bert_attn`` (約2GB)は、初回に自動でダウンロードされます。
+``--dep`` で使う係り受け解析モデル ``dep_bccwj_bert_attn_onnx_int8`` (約560MB)は、初回に自動でダウンロードされます。
 
 .. code-block:: sh
 
-    monaka parse bccwj_core_bigbird_cv0 子供が図書館で借りた本を読んでいる --dep-model dep_bccwj_bert_attn --output-format cabocha
+    monaka 子供が図書館で借りた本を読んでいる --dep --output-format cabocha
 
 .. code-block:: python
 
-    nlp = monaka.load("bccwj_core_bigbird_cv0", dep_model="dep_bccwj_bert_attn")
+    nlp = monaka.load("bccwj_core_bigbird_onnx_int8", dep_model="dep_bccwj_bert_attn_onnx_int8")
     doc = nlp("子供が図書館で借りた本を読んでいる")
     for b in doc.bunsetsu:
         print(b.text, "->", b.head.text if b.head else "ROOT")
@@ -220,7 +222,7 @@ https://github.com/Monaka-AI/datastore
 にて公開されています。
 
 使用可能なモデルは上記学習済みモデルのサイトを参照してください。
-モデルは ``monaka download <モデル名>`` で取得できるほか、解析時にモデル名を指定すると自動でダウンロードされます。
+モデルは ``monaka_cli download <モデル名>`` で取得できるほか、解析時にモデル名を指定すると自動でダウンロードされます。
 
 辞書・モデルの置き場所
 =======================
