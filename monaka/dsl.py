@@ -24,6 +24,13 @@ Example:
     >>> for b in doc.bunsetsu:
     ...     print(b.text, b.dep, b.head.text if b.head else "ROOT")
 
+UD 形式に変換すると (cabocha2ud を使う)、短単位・長単位の係り受けも参照できる:
+
+    >>> nlp.add_pipe("ud")                       # "dependency" の後に置く
+    >>> doc = nlp("今日はいい天気ですね")
+    >>> [(t.text, t.upos, t.dep, t.head.text if t.head else "ROOT") for t in doc]     # 短単位
+    >>> [(l.text, l.upos, l.dep, l.head.text if l.head else "ROOT") for l in doc.luws]  # 長単位
+
 独自のコンポーネント(Doc を受け取って Doc を返す関数)も追加できる:
 
     >>> @monaka.component("count_luw")
@@ -45,7 +52,7 @@ from monaka.mylogging import logger
 
 __all__ = [
     "Doc", "Token", "Span", "Bunsetsu",
-    "Pipeline", "Component", "SUWTokenizerComponent", "LUWChunker", "DependencyParser", "LUWLemmatizer",
+    "Pipeline", "Component", "SUWTokenizerComponent", "LUWChunker", "DependencyParser", "LUWLemmatizer", "UDConverter",
     "component", "load", "to_conllu", "UNIDIC_FIELDS",
 ]
 
@@ -192,6 +199,74 @@ class Token:
         b = self.bunsetsu
         return b is not None and b.head_token is not None and b.head_token.i == self.i
 
+    # --- UD (短単位) の係り受け ("ud" コンポーネントで付与) ---
+    def _ud_node(self) -> Optional[Dict]:
+        return self.doc._ud_node("suw", self.i)
+
+    @property
+    def dep(self) -> Optional[str]:
+        """短単位の UD の依存関係ラベル (nsubj, obj, case, root など。UD 変換前・空白は None)"""
+        n = self._ud_node()
+        return n["deprel"] if n is not None else None
+
+    dep_ = dep
+
+    @property
+    def head(self) -> Optional["Token"]:
+        """短単位の UD での係り先の短単位 (根・UD 変換前・空白は None)"""
+        h = self.doc._ud_head("suw", self.i)
+        return Token(self.doc, h) if h is not None else None
+
+    @property
+    def children(self) -> List["Token"]:
+        """UD でこの短単位に係る短単位"""
+        return [Token(self.doc, k) for k in self.doc._ud_children("suw", self.i)]
+
+    @property
+    def lefts(self) -> List["Token"]:
+        """UD でこの短単位に係る、左側の短単位"""
+        return [t for t in self.children if t.i < self.i]
+
+    @property
+    def rights(self) -> List["Token"]:
+        """UD でこの短単位に係る、右側の短単位"""
+        return [t for t in self.children if t.i > self.i]
+
+    @property
+    def ancestors(self) -> List["Token"]:
+        """UD での係り先をたどった短単位 (近い順)"""
+        return [Token(self.doc, k) for k in self.doc._ud_ancestors("suw", self.i)]
+
+    @property
+    def subtree(self) -> List["Token"]:
+        """UD でこの短単位を根とする部分木の短単位 (自身を含む、文中の順)"""
+        return [Token(self.doc, k) for k in self.doc._ud_subtree("suw", self.i)]
+
+    @property
+    def is_root(self) -> bool:
+        """UD の根か"""
+        return self.dep == "root"
+
+    @property
+    def upos(self) -> Optional[str]:
+        """短単位の UD の品詞 (UPOS)"""
+        n = self._ud_node()
+        return n["upos"] if n is not None else None
+
+    @property
+    def xpos(self) -> Optional[str]:
+        """短単位の UD の XPOS"""
+        n = self._ud_node()
+        return n["xpos"] if n is not None else None
+
+    @property
+    def feats(self) -> Optional[str]:
+        """短単位の UD の素性 (FEATS)"""
+        n = self._ud_node()
+        return n["feats"] if n is not None else None
+
+    morph = feats
+
     def nbor(self, offset: int = 1) -> "Token":
         return self.doc[self.i + offset]
 
@@ -262,6 +337,109 @@ class Span:
             return self.doc._luw_lemma[self.i]
         return "".join(t.lemma for t in self.tokens)
 
+    # --- UD の係り受け ("ud" コンポーネントで付与) ---
+    @property
+    def is_luw(self) -> bool:
+        """長単位 (:py:attr:`Doc.luws` の要素) か"""
+        return self.i >= 0 and type(self) is Span
+
+    @property
+    def root(self) -> Optional[Token]:
+        """範囲の根の短単位 (短単位の UD で、係り先が範囲外か根である最初の短単位。UD 変換前は None)"""
+        if self.doc._ud_nodes("suw") is None:
+            return None
+        for t in self.tokens:
+            if t._ud_node() is None:
+                continue
+            h = t.head
+            if h is None or not self.start <= h.i < self.end:
+                return t
+        return None
+
+    def _luw_node(self) -> Optional[Dict]:
+        return self.doc._ud_node("luw", self.i) if self.is_luw else None
+
+    @property
+    def dep(self) -> Optional[str]:
+        """UD の依存関係ラベル
+
+        長単位は長単位の UD のラベル、それ以外の範囲は根の短単位 (:py:attr:`root`) の短単位の UD のラベル。
+        UD 変換前は None。
+        """
+        if self.is_luw:
+            n = self._luw_node()
+            return n["deprel"] if n is not None else None
+        r = self.root
+        return r.dep if r is not None else None
+
+    dep_ = dep
+
+    @property
+    def head(self) -> Union["Span", Token, None]:
+        """UD での係り先
+
+        長単位は係り先の長単位 (長単位の UD)、それ以外の範囲は根の短単位の係り先の短単位。根・UD 変換前は None。
+        """
+        if self.is_luw:
+            h = self.doc._ud_head("luw", self.i)
+            return self.doc.luws[h] if h is not None else None
+        r = self.root
+        return r.head if r is not None else None
+
+    @property
+    def children(self) -> List[Union["Span", Token]]:
+        """UD でこの範囲に係るもの
+
+        長単位はこの長単位に係る長単位、それ以外の範囲は範囲外からこの範囲の短単位に係る短単位。
+        """
+        if self.is_luw:
+            luws = self.doc.luws
+            return [luws[k] for k in self.doc._ud_children("luw", self.i)]
+        return [c for t in self.tokens for c in t.children if not self.start <= c.i < self.end]
+
+    @property
+    def ancestors(self) -> List[Union["Span", Token]]:
+        """UD での係り先をたどったもの (近い順。長単位は長単位、それ以外の範囲は根の短単位からたどった短単位)"""
+        if self.is_luw:
+            luws = self.doc.luws
+            return [luws[k] for k in self.doc._ud_ancestors("luw", self.i)]
+        r = self.root
+        return r.ancestors if r is not None else []
+
+    @property
+    def subtree(self) -> List[Union["Span", Token]]:
+        """UD でこの範囲を根とする部分木 (長単位は長単位、それ以外の範囲は短単位。文中の順)"""
+        if self.is_luw:
+            luws = self.doc.luws
+            return [luws[k] for k in self.doc._ud_subtree("luw", self.i)]
+        ids = sorted({k for t in self.tokens for k in self.doc._ud_subtree("suw", t.i)})
+        return [Token(self.doc, k) for k in ids]
+
+    @property
+    def is_root(self) -> bool:
+        """UD の根か"""
+        return self.dep == "root"
+
+    @property
+    def upos(self) -> Optional[str]:
+        """UD の品詞 (UPOS)。長単位は長単位の UD、それ以外の範囲は根の短単位の UPOS"""
+        if self.is_luw:
+            n = self._luw_node()
+            return n["upos"] if n is not None else None
+        r = self.root
+        return r.upos if r is not None else None
+
+    @property
+    def feats(self) -> Optional[str]:
+        """UD の素性 (FEATS)。長単位は長単位の UD、それ以外の範囲は根の短単位の FEATS"""
+        if self.is_luw:
+            n = self._luw_node()
+            return n["feats"] if n is not None else None
+        r = self.root
+        return r.feats if r is not None else None
+
+    morph = feats
+
     def __iter__(self) -> Iterator[Token]:
         return iter(self.tokens)
 
@@ -305,9 +483,26 @@ class Bunsetsu(Span):
         d = self._dep()
         return d["rel"] if d is not None else None
 
+    dep_ = dep
+
     @property
     def is_root(self) -> bool:
         return self.dep == "root"
+
+    @property
+    def ancestors(self) -> List["Bunsetsu"]:
+        """係り先をたどった文節 (近い順)"""
+        res, seen, b = list(), {self.i}, self.head
+        while b is not None and b.i not in seen:
+            res.append(b)
+            seen.add(b.i)
+            b = b.head
+        return res
+
+    @property
+    def subtree(self) -> List["Bunsetsu"]:
+        """この文節を根とする部分木の文節 (自身を含む、文中の順)"""
+        return [b for b in self.doc.bunsetsu if b.i == self.i or self in b.ancestors]
 
     @property
     def head(self) -> Optional["Bunsetsu"]:
@@ -370,6 +565,8 @@ class Doc:
         self._rel: Optional[List[str]] = None
         self._luw_lemma: Optional[List[str]] = None
         self._dep_raw: Optional[Dict] = None
+        #: 単位 ("suw" / "luw") -> UD 形式 (CoNLL-U) のテキスト ("ud" コンポーネントで付与)
+        self._ud: Dict[str, str] = dict()
         self.user_data: Dict[str, Any] = dict()
         self._cache: Dict[str, Any] = dict()
 
@@ -390,6 +587,9 @@ class Doc:
         for name, v in (("luw", luw), ("chunk", chunk), ("rel", rel)):
             if v is not None and len(v) != n:
                 raise ValueError(f"length of {name} ({len(v)}) and words ({n}) differ")
+        if luw is not None or chunk is not None or dependency is not None:
+            # 長単位・文節・係り受けが変わると UD の変換結果は古くなる
+            self._ud = dict()
         if luw is not None:
             self._luw = list(luw)
             self._luw_lemma = None
@@ -446,6 +646,16 @@ class Doc:
     @property
     def has_dependency(self) -> bool:
         return self._deps is not None
+
+    @property
+    def has_ud(self) -> bool:
+        """UD 形式への変換 ("ud" コンポーネント) を行ったか"""
+        return bool(self._ud)
+
+    @property
+    def ud_units(self) -> List[str]:
+        """UD 形式に変換した語の単位 ("suw" / "luw")"""
+        return [u for u in ("suw", "luw") if u in self._ud]
 
     @staticmethod
     def _segment(labels: List[str], is_inside: Callable[[str], bool]) -> List[Tuple[int, int, str]]:
@@ -505,6 +715,150 @@ class Doc:
     def _chunk_index(self) -> Optional[List[int]]:
         return self._index("chunk_index", self.bunsetsu)
 
+    # --- UD ---
+    def set_ud(self, unit: str, conllu: Optional[str]) -> "Doc":
+        """UD 形式 (CoNLL-U) の解析結果を設定する (コンポーネント作成用)
+
+        CoNLL-U の語と短単位は文字で対応付ける (空白は無視する)。対応が取れない場合は警告を出し、
+        その単位の係り受けは参照できない (:py:meth:`to_conllu` ではテキストを返す)。
+
+        Args:
+            unit: 語の単位。"suw" (短単位) か "luw" (長単位)
+            conllu: 1 文分の CoNLL-U のテキスト。None ならその単位の結果を消す
+        """
+        if unit not in ("suw", "luw"):
+            raise ValueError(f"unit must be 'suw' or 'luw': {unit}")
+        if conllu is None:
+            self._ud.pop(unit, None)
+        else:
+            self._ud[unit] = conllu
+        for k in [k for k in self._cache if k.startswith("ud_")]:
+            del self._cache[k]
+        return self
+
+    def to_conllu(self, unit: str = "suw") -> Optional[str]:
+        """"ud" コンポーネントで変換した UD 形式 (CoNLL-U) のテキスト (その単位で変換していなければ None)"""
+        return self._ud.get(unit)
+
+    @staticmethod
+    def _parse_conllu(text: str) -> List[Dict]:
+        """CoNLL-U の 1 文を語ごとの辞書にする (head は 0 始まりの語の番号、根は -1)"""
+        rows = list()
+        for line in text.splitlines():
+            if not line or line.startswith("#"):
+                continue
+            cols = line.split("\t")
+            if len(cols) < 10 or "-" in cols[0] or "." in cols[0]:
+                continue  # 複数語トークン・空ノード
+            rows.append(cols)
+        ids = {r[0]: i for i, r in enumerate(rows)}
+        nodes = list()
+        for r in rows:
+            nodes.append({"id": r[0], "form": r[1], "lemma": r[2], "upos": r[3], "xpos": r[4], "feats": r[5],
+                          "head": ids.get(r[6], -1), "deprel": r[7], "deps": r[8], "misc": r[9]})
+        return nodes
+
+    def _ud_nodes(self, unit: str) -> Optional[List[Dict]]:
+        """UD の語 (短単位との対応 start / end を加えたもの)。UD 変換前や対応が取れない場合は None"""
+        if unit not in self._ud:
+            return None
+        key = f"ud_nodes_{unit}"
+        if key not in self._cache:
+            self._cache[key] = self._align_ud(self._parse_conllu(self._ud[unit]), unit)
+        return self._cache[key]
+
+    def _align_ud(self, nodes: List[Dict], unit: str) -> Optional[List[Dict]]:
+        # 空白以外の文字ごとの短単位番号
+        chars = [(c, i) for i, w in enumerate(self._words) for c in w if not c.isspace()]
+        p = 0
+        for n in nodes:
+            form = [c for c in n["form"] if not c.isspace()]
+            if not form:
+                n["start"] = n["end"] = None
+                continue
+            if "".join(c for c, _ in chars[p:p + len(form)]) != "".join(form):
+                logger.warning(f"UD ({unit}) tokens do not match the sentence, ignored: {self.text}")
+                return None
+            n["start"], n["end"] = chars[p][1], chars[p + len(form) - 1][1] + 1
+            p += len(form)
+        if p != len(chars):
+            logger.warning(f"UD ({unit}) tokens do not match the sentence, ignored: {self.text}")
+            return None
+        return nodes
+
+    def _ud_graph(self, unit: str) -> Optional[Dict[str, List]]:
+        """短単位 (unit="suw") か長単位 (unit="luw") ごとの UD の係り受け
+
+        長単位の UD は、cabocha2ud が文節境界や空白で長単位を分けることがあるので、:py:attr:`luws` の長単位と
+        1 対 1 とは限らない。長単位に含まれる UD の語のうち、係り先が長単位の外にある語をその長単位の代表とする。
+
+        Returns:
+            "node" (単位ごとの代表の UD の語の番号か None) と "head" (単位ごとの係り先の単位の番号か None)
+        """
+        nodes = self._ud_nodes(unit)
+        if nodes is None:
+            return None
+        key = f"ud_graph_{unit}"
+        if key in self._cache:
+            return self._cache[key]
+        if unit == "suw":
+            spans = [(i, i + 1) for i in range(len(self))]
+        else:
+            spans = [(l.start, l.end) for l in self.luws]
+        owner = [0] * len(self)  # 短単位 -> 単位
+        for j, (s, e) in enumerate(spans):
+            for i in range(s, e):
+                owner[i] = j
+        node_unit = [owner[n["start"]] if n["start"] is not None else None for n in nodes]
+        members: List[List[int]] = [list() for _ in spans]
+        for k, j in enumerate(node_unit):
+            if j is not None:
+                members[j].append(k)
+
+        def outside(k: int, j: int) -> bool:
+            h = nodes[k]["head"]
+            return h < 0 or node_unit[h] != j
+
+        rep: List[Optional[int]] = list()
+        heads: List[Optional[int]] = list()
+        for j, ks in enumerate(members):
+            k = next((k for k in ks if outside(k, j)), ks[0] if ks else None)
+            rep.append(k)
+            h = nodes[k]["head"] if k is not None else -1
+            heads.append(node_unit[h] if h >= 0 and node_unit[h] != j else None)
+        self._cache[key] = {"node": rep, "head": heads}
+        return self._cache[key]
+
+    def _ud_node(self, unit: str, j: int) -> Optional[Dict]:
+        g = self._ud_graph(unit)
+        if g is None or not 0 <= j < len(g["node"]) or g["node"][j] is None:
+            return None
+        return self._ud_nodes(unit)[g["node"][j]]
+
+    def _ud_head(self, unit: str, j: int) -> Optional[int]:
+        g = self._ud_graph(unit)
+        if g is None or not 0 <= j < len(g["head"]):
+            return None
+        return g["head"][j]
+
+    def _ud_children(self, unit: str, j: int) -> List[int]:
+        g = self._ud_graph(unit)
+        return [k for k, h in enumerate(g["head"]) if h == j] if g is not None else []
+
+    def _ud_ancestors(self, unit: str, j: int) -> List[int]:
+        res, seen, h = list(), {j}, self._ud_head(unit, j)
+        while h is not None and h not in seen:
+            res.append(h)
+            seen.add(h)
+            h = self._ud_head(unit, h)
+        return res
+
+    def _ud_subtree(self, unit: str, j: int) -> List[int]:
+        g = self._ud_graph(unit)
+        if g is None:
+            return [j]
+        return [k for k in range(len(g["head"])) if k == j or j in self._ud_ancestors(unit, k)]
+
     def _offsets(self) -> List[int]:
         if "offsets" not in self._cache:
             offs, n = list(), 0
@@ -533,6 +887,8 @@ class Doc:
             d["rel"] = list(self._rel)
         if self._luw_lemma is not None:
             d["luw_lemma"] = list(self._luw_lemma)
+        if self._ud:
+            d["ud"] = dict(self._ud)
         if self.user_data:
             d["user_data"] = copy.deepcopy(self.user_data)
         return d
@@ -543,6 +899,8 @@ class Doc:
         doc = cls(d["tokens"], d.get("pos"), d.get("features"), d.get("sentence", d.get("text")))
         doc.set_annotations(luw=d.get("luw"), chunk=d.get("chunk"), dependency=d.get("dependency"),
                             rel=d.get("rel"), luw_lemma=d.get("luw_lemma"))
+        for unit, text in (d.get("ud") or {}).items():
+            doc.set_ud(unit, text)
         doc.user_data.update(d.get("user_data", {}))
         return doc
 
@@ -570,6 +928,10 @@ class Doc:
         (短単位のみ、係り受けラベルはモデルの出力) で、"excabocha" は cabocha2ud に渡す
         長単位の情報付きの CaboCha 形式。
         """
+        if name == "conllu" and self._dep_raw is None and set(kwargs) <= {"unit"} \
+                and kwargs.get("unit", "suw") in self._ud:
+            # from_dict で復元した Doc など: "ud" コンポーネントの変換結果を返す
+            return self._ud[kwargs.get("unit", "suw")]
         if name in DEP_FORMATS and self._dep_raw is not None:
             enc = DepEncoder.by_name(name)(**kwargs)
             return enc.encode(self._dep_data())
@@ -593,15 +955,20 @@ class Doc:
         return d
 
     def to_table(self) -> str:
-        """短単位ごとの解析結果を表形式の文字列にする (確認用)"""
-        rows = [("i", "text", "pos", "luw", "bunsetsu", "rel")]
+        """短単位ごとの解析結果を表形式の文字列にする (確認用。短単位の UD があれば UPOS・係り先・ラベルも出す)"""
+        ud = self._ud_nodes("suw") is not None
+        rows = [("i", "text", "pos", "luw", "bunsetsu", "rel") + (("upos", "head", "dep") if ud else ())]
         for t in self:
             luw = t.luw
             b = t.bunsetsu
-            rows.append((str(t.i), t.text, t.pos,
-                         (luw.pos if t.is_luw_start else "*") if luw is not None else "",
-                         ("B" if t.is_bunsetsu_start else "I") if b is not None else "",
-                         t.rel or ""))
+            row = (str(t.i), t.text, t.pos,
+                   (luw.pos if t.is_luw_start else "*") if luw is not None else "",
+                   ("B" if t.is_bunsetsu_start else "I") if b is not None else "",
+                   t.rel or "")
+            if ud:
+                h = t.head
+                row += (t.upos or "", str(h.i) if h is not None else ("-" if t.dep is None else "root"), t.dep or "")
+            rows.append(row)
         widths = [max(len(r[c]) for r in rows) for c in range(len(rows[0]))]
         return "\n".join("  ".join(v.ljust(w) for v, w in zip(r, widths)).rstrip() for r in rows)
 
@@ -849,6 +1216,59 @@ class LUWLemmatizer(Component):
         return doc
 
 
+@component("ud")
+class UDConverter(Component):
+    """係り受け解析の結果を UD 形式に変換する (`cabocha2ud <https://github.com/udjapanese/cabocha2ud>`_ を使う)
+
+    "dependency" コンポーネントの後 ("luw_lemma" を使う場合はその後) に置く。変換すると、短単位の UD は
+    :py:attr:`Token.dep` / :py:attr:`Token.head` / :py:attr:`Token.children` など、長単位の UD は
+    長単位 (:py:attr:`Doc.luws` の要素) の :py:attr:`Span.dep` / :py:attr:`Span.head` などで参照できる。
+    CoNLL-U のテキストは :py:meth:`Doc.to_conllu` で得られる。
+
+    :py:meth:`pipe` では、渡された文をまとめて単位ごとに cabocha2ud を 1 回だけ実行する。
+
+    Args:
+        unit (str or Sequence[str], optional): 変換する語の単位。"suw" (短単位)、"luw" (長単位)、またはその両方.
+            Defaults to ("suw", "luw").
+        cabocha2ud_dir (str, optional): cabocha2ud 置き場. 省略時は環境変数 MONAKA_CABOCHA2UD_DIR、
+            なければ ~/.cache/monaka/cabocha2ud.
+        cabocha2ud_conf (str, optional): 変換の設定 (cabocha2ud の conf/<名前>_<unit>_args.yaml の「名前」か
+            設定ファイルへのパス). Defaults to "bccwj".
+    """
+
+    def __init__(self, unit: Union[str, Sequence[str]] = ("suw", "luw"), cabocha2ud_dir: Optional[str] = None,
+                 cabocha2ud_conf: str = "bccwj") -> None:
+        from monaka.predictor import Cabocha2UDDepEncoder
+        units = [unit] if isinstance(unit, str) else list(unit)
+        if not units or any(u not in ("suw", "luw") for u in units):
+            raise ValueError(f"unit must be 'suw', 'luw' or both: {unit}")
+        self.units = units
+        self.encoders = {u: Cabocha2UDDepEncoder(unit=u, cabocha2ud_dir=cabocha2ud_dir,
+                                                 cabocha2ud_conf=cabocha2ud_conf) for u in units}
+
+    def __call__(self, doc: Doc) -> Doc:
+        return next(self.pipe([doc]))
+
+    def pipe(self, docs: Iterable[Doc], batch_size: Optional[int] = None) -> Iterator[Doc]:
+        docs = list(docs)
+        targets = list()
+        for i, doc in enumerate(docs):
+            if doc._dep_raw is None:
+                if len(doc) > 0:
+                    raise ValueError("ud component requires dependency. add the 'dependency' component before 'ud'.")
+                continue
+            targets.append(i)
+        if targets:
+            data = [dict(docs[i]._dep_data(), sent_id=n) for n, i in enumerate(targets)]
+            for unit in self.units:
+                for i, out in zip(targets, self.encoders[unit].encode_batch(data)):
+                    if out is None:
+                        logger.warning(f"cabocha2ud could not convert ({unit}): {docs[i].text}")
+                    docs[i].set_ud(unit, out)
+        for doc in docs:
+            yield doc
+
+
 # ---------------------------------------------------------------------------
 # パイプライン
 # ---------------------------------------------------------------------------
@@ -1087,10 +1507,11 @@ class Pipeline:
 def load(model: Union[str, List[str], None] = "bccwj_core_bigbird", dic: str = "gendai",
          dep_model: Optional[str] = None, lemma_model: Optional[str] = None,
          device: str = "cpu", dic_dir: Optional[str] = None, model_dir: Optional[str] = None,
-         batch_size: int = 8) -> Pipeline:
+         batch_size: int = 8, ud: Union[bool, str, Sequence[str]] = False) -> Pipeline:
     """標準的なパイプラインを作る
 
     短単位解析 (MeCab + UniDic) -> 長単位・文節 ("luw") -> [文節係り受け ("dependency")] -> [長単位語彙素 ("luw_lemma")]
+    -> [UD 変換 ("ud")]
 
     Args:
         model: 長単位・文節解析モデル名またはパス (None の場合は短単位解析のみ). Defaults to "bccwj_core_bigbird".
@@ -1101,6 +1522,8 @@ def load(model: Union[str, List[str], None] = "bccwj_core_bigbird", dic: str = "
         dic_dir: 辞書置き場. 省略時は環境変数 MONAKA_DIC_DIR、なければ ~/.cache/monaka.
         model_dir: モデル置き場. 省略時は環境変数 MONAKA_MODEL_DIR、なければ ~/.cache/monaka.
         batch_size: 推論時のバッチサイズ. Defaults to 8.
+        ud: UD 形式に変換する ("ud" コンポーネントを加える。dep_model が必要)。True なら短単位と長単位、
+            "suw" / "luw" ならその単位のみ. Defaults to False.
 
     Returns:
         Pipeline: パイプライン
@@ -1112,6 +1535,10 @@ def load(model: Union[str, List[str], None] = "bccwj_core_bigbird", dic: str = "
         nlp.add_pipe("dependency", model=dep_model, batch_size=batch_size)
     if lemma_model is not None:
         nlp.add_pipe("luw_lemma", model=lemma_model)
+    if ud:
+        if dep_model is None:
+            raise ValueError("ud requires dep_model")
+        nlp.add_pipe("ud", unit=("suw", "luw") if ud is True else ud)
     return nlp
 
 

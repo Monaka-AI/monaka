@@ -233,6 +233,16 @@ for b in doc.bunsetsu:
     print(b.text, "->", b.head.text if b.head else "ROOT", b.dep)
 ```
 
+Add the `ud` component (after `dependency`) to convert the result to UD with [cabocha2ud](https://github.com/udjapanese/cabocha2ud) and access spaCy-like SUW and LUW dependencies (`head`, `dep`, `children`, `upos`, ...). The head of the root is `None`:
+```python
+nlp = monaka.load("bccwj_core_bigbird", dep_model="dep_bccwj_bert_attn", ud=True)  # or nlp.add_pipe("ud")
+doc = nlp("東京都立大学に行った。")
+for t in doc:          # SUW
+    print(t.text, t.upos, t.dep, t.head.text if t.head else "ROOT")   # 大学 NOUN obl 行っ
+for l in doc.luws:     # LUW
+    print(l.text, l.upos, l.dep, l.head.text if l.head else "ROOT")   # 東京都立大学 PROPN obl 行っ
+```
+
 Process many sentences in batches and write them in any `--output-format`:
 ```python
 for doc in nlp.pipe(sentences, batch_size=64):
@@ -255,6 +265,7 @@ nlp.add_pipe("noun_luws", after="luw")
 | `luw` | LUW boundary/PoS and Bunsetsu boundary (ensemble of models supported) | `model`, `device`, `batch_size`, `model_dir` |
 | `dependency` | Bunsetsu dependency (place after `luw`) | `model`, `device`, `batch_size`, `left2right` |
 | `luw_lemma` | LUW lemma (place after `luw`) | `model`, `device`, `min_suws` |
+| `ud` | UD conversion with cabocha2ud; SUW/LUW dependencies via `token.dep`, `token.head`, `luw.dep`, `luw.head` (place after `dependency`) | `unit`, `cabocha2ud_conf` |
 
 Model names are resolved (and downloaded) in the same way as the `monaka` command, and
 `dic_dir` / `model_dir` (or `MONAKA_DIC_DIR` / `MONAKA_MODEL_DIR`) are respected.

@@ -58,7 +58,7 @@ spaCy に似た書き方で Python から扱うためのライブラリです。
 
 .. code-block:: text
 
-    テキスト -> [短単位解析 (MeCab + UniDic)] -> Doc -> [luw] -> [dependency] -> [luw_lemma] -> Doc
+    テキスト -> [短単位解析 (MeCab + UniDic)] -> Doc -> [luw] -> [dependency] -> [luw_lemma] -> [ud] -> Doc
 
 用意されているコンポーネントは以下の通りです。
 
@@ -82,6 +82,12 @@ spaCy に似た書き方で Python から扱うためのライブラリです。
      - :py:class:`~monaka.dsl.LUWLemmatizer`
      - 長単位の語彙素推定。 ``luw`` の後に置きます。
      - ``model`` 、 ``device`` 、 ``min_suws`` 、 ``use_pos``
+   * - ud
+     - :py:class:`~monaka.dsl.UDConverter`
+     - 係り受け解析の結果を `cabocha2ud <https://github.com/udjapanese/cabocha2ud>`_ で UD 形式に変換し、
+       短単位・長単位の係り受けを参照できるようにします(:ref:`dsl-ud`)。 ``dependency`` の後
+       (``luw_lemma`` を使う場合はその後)に置きます。
+     - ``unit`` 、 ``cabocha2ud_dir`` 、 ``cabocha2ud_conf``
 
 :py:class:`~monaka.dsl.Pipeline` を直接作って、コンポーネントを追加することもできます。
 
@@ -193,6 +199,8 @@ Doc
      - 文節のリスト
    * - ``doc.root``
      - 係り受けの根となる文節
+   * - ``doc.to_conllu(unit)`` 、 ``doc.ud_units``
+     - ``ud`` で変換した UD 形式(CoNLL-U)のテキスト、変換した単位(``"suw"`` / ``"luw"``)
    * - ``doc.user_data``
      - 独自コンポーネントなどが自由に使える辞書
 
@@ -218,6 +226,10 @@ Token (短単位)
      - 長単位・文節の先頭か
    * - ``rel`` 、 ``is_bunsetsu_head``
      - 係り受け解析による単語単位のラベル、文節の主辞か
+   * - ``dep`` ( ``dep_`` ) 、 ``head`` 、 ``children`` 、 ``lefts`` 、 ``rights`` 、 ``ancestors`` 、 ``subtree`` 、 ``is_root``
+     - 短単位の UD の係り受け(``ud`` で変換した場合。 :ref:`dsl-ud`)
+   * - ``upos`` 、 ``xpos`` 、 ``feats`` ( ``morph`` )
+     - 短単位の UD の UPOS、XPOS、FEATS
 
 UniDic の素性の並びは辞書によって異なることがあります。
 その場合は ``token.feature`` や ``token.feat(位置)`` で直接参照してください。
@@ -244,6 +256,14 @@ Span (長単位) / Bunsetsu (文節)
      - 係り先の文節(根は ``None``)、係り受け関係ラベル(根は ``root``)、この文節に係る文節
    * - ``bunsetsu.head_token``
      - 文節の主辞の短単位(係り受け解析で推定した主辞。推定しないモデルでは品詞から決めた主辞)
+   * - ``bunsetsu.ancestors`` 、 ``bunsetsu.subtree``
+     - 係り先をたどった文節、この文節を根とする部分木の文節
+   * - ``luw.dep`` ( ``dep_`` ) 、 ``luw.head`` 、 ``luw.children`` 、 ``luw.ancestors`` 、 ``luw.subtree`` 、 ``luw.is_root``
+     - 長単位の UD の係り受け(``ud`` で長単位を変換した場合。 :ref:`dsl-ud`)
+   * - ``luw.upos`` 、 ``luw.feats``
+     - 長単位の UD の UPOS、FEATS
+   * - ``span.root``
+     - 範囲の根の短単位(短単位の UD で、係り先が範囲の外にある最初の短単位)
 
 係り受け解析の結果は以下のように参照できます。
 
@@ -262,6 +282,53 @@ Span (長単位) / Bunsetsu (文節)
 
 公開している係り受け解析モデルは係り先のみを推定し、係り受け関係のラベルは推定しません
 (根以外は ``dep``。 :ref:`dependency-parsing` を参照)。
+
+.. _dsl-ud:
+
+UD の係り受け(短単位・長単位)
+-------------------------------
+
+``ud`` コンポーネントを加えると、文節係り受けの結果を `cabocha2ud <https://github.com/udjapanese/cabocha2ud>`_ で
+UD 形式に変換し、spaCy と同じように短単位(``Token``)と長単位(``doc.luws`` の要素)の
+係り先(``head``)、依存関係ラベル(``dep``)、UPOS(``upos``)などを参照できます。
+cabocha2ud は初めて使うときに自動でインストールされます(:ref:`dependency-parsing` を参照)。
+
+.. code-block:: python
+
+    nlp = monaka.load("bccwj_core_bigbird", dep_model="dep_bccwj_bert_attn", ud=True)
+    # または nlp.add_pipe("ud")  (unit="suw" / "luw" で単位を限定できます)
+
+    doc = nlp("東京都立大学に行った。")
+    for t in doc:          # 短単位
+        print(t.text, t.upos, t.dep, t.head.text if t.head else "ROOT")
+    for l in doc.luws:     # 長単位
+        print(l.text, l.upos, l.dep, l.head.text if l.head else "ROOT")
+
+.. code-block:: text
+
+    東京 PROPN compound 大学
+    都 NOUN compound 大学
+    立 NOUN compound 大学
+    大学 NOUN obl 行っ
+    に ADP case 大学
+    行っ VERB root ROOT
+    た AUX aux 行っ
+    。 PUNCT punct 行っ
+    東京都立大学 PROPN obl 行っ
+    に ADP case 東京都立大学
+    行っ VERB root ROOT
+    た AUX aux 行っ
+    。 PUNCT punct 行っ
+
+- ラベルと品詞は cabocha2ud の規則(既定は BCCWJ 用。 ``cabocha2ud_conf`` で変更可)で付きます。
+- spaCy と異なり、根の ``head`` は ``None`` です(``Bunsetsu.head`` と同じ)。根かどうかは ``is_root`` で判定できます。
+- 長単位以外の範囲(``doc[i:j]`` や文節)の ``dep`` 、 ``head`` 、 ``upos`` は、範囲の根の短単位(``span.root``)のものです。
+  文節の ``dep`` 、 ``head`` は従来どおり文節係り受けの結果です。
+- cabocha2ud は文節境界や空白をまたぐ長単位を分けて変換することがあります。その場合、長単位の ``dep`` 、 ``head`` は、
+  分けられた語のうち係り先が長単位の外にある語のものです。
+- 空白の短単位は UD の語にならないため、 ``dep`` 、 ``head`` は ``None`` です。
+- :py:meth:`~monaka.dsl.Pipeline.pipe` では、まとめて渡された文を単位ごとに cabocha2ud を 1 回だけ実行して変換します。
+- 変換結果は ``to_dict`` / ``to_json`` に含まれ、 ``from_dict`` / ``from_json`` で復元した Doc でも参照できます。
 
 出力と保存
 ===========
