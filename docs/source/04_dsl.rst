@@ -7,6 +7,8 @@ spaCy に似た書き方で Python から扱うためのライブラリです。
 :py:class:`~monaka.dsl.Token` (短単位)、 :py:class:`~monaka.dsl.Span` (長単位)、
 :py:class:`~monaka.dsl.Bunsetsu` (文節) のオブジェクトとして参照できます。
 
+.. _dsl-basic:
+
 基本的な使い方
 ================
 
@@ -50,6 +52,8 @@ spaCy に似た書き方で Python から扱うためのライブラリです。
     0  今日  名詞-普通名詞-副詞可能  名詞-普通名詞-一般   B
     1  は    助詞-係助詞            助詞-係助詞          I
     ...
+
+.. _dsl-pipeline:
 
 パイプラインの構成
 ===================
@@ -146,6 +150,8 @@ spaCy に似た書き方で Python から扱うためのライブラリです。
     # この呼び出しだけ無効化
     doc = nlp("今日はいい天気ですね", disable=["dependency"])
 
+.. _dsl-pipe:
+
 複数文の解析
 =============
 
@@ -175,6 +181,8 @@ Monaka は1文単位で解析します。長い文章は文に分割してから
               pos=["名詞-普通名詞-副詞可能", "助詞-係助詞", "形容詞-非自立可能-形容詞",
                    "名詞-普通名詞-一般", "助動詞-助動詞-デス", "助詞-終助詞"])
     doc = nlp(doc)
+
+.. _dsl-reference:
 
 解析結果の参照
 ===============
@@ -330,6 +338,8 @@ cabocha2ud は初めて使うときに自動でインストールされます(:r
 - :py:meth:`~monaka.dsl.Pipeline.pipe` では、まとめて渡された文を単位ごとに cabocha2ud を 1 回だけ実行して変換します。
 - 変換結果は ``to_dict`` / ``to_json`` に含まれ、 ``from_dict`` / ``from_json`` で復元した Doc でも参照できます。
 
+.. _dsl-output:
+
 出力と保存
 ===========
 
@@ -368,6 +378,8 @@ cabocha2ud を使わない簡易な変換(短単位のみ)は ``ud`` です。
 
     with open("out.jsonl") as f:
         docs = [Doc.from_json(line) for line in f]
+
+.. _dsl-custom:
 
 独自コンポーネント
 ===================

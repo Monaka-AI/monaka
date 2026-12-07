@@ -13,6 +13,8 @@
 準備
 ================
 
+.. _unidic-dicts:
+
 UniDic 辞書のダウンロード
 --------------------------
 
@@ -81,6 +83,8 @@ MeCab 用の UniDic が既に環境にインストールされている場合は
 
     export MONAKA_DIC_DIR=/usr/local/lib/mecab/dic
     monaka parse bccwj_core_bigbird 今日はいい天気ですね --dic unidic
+
+.. _model-download:
 
 学習済みモデルのダウンロード
 -----------------------------
@@ -195,6 +199,8 @@ UniDic 辞書と解析モデルの置き場所は、それぞれ環境変数か�
 * モデル名(例: ``bccwj_core_bigbird``)。未インストールの場合は自動でダウンロードされます。
 * 学習済みモデルのフォルダへのパス(``monaka_train`` で学習したモデルなど)。
 
+.. _ensemble:
+
 アンサンブル
 -------------
 
@@ -225,6 +231,8 @@ MCP サーバーの ``--dep-model``)。係り先は各モデルの確率の平�
     # カンマ区切りで一部のモデルだけを指定する
     monaka parse bccwj_core_bigbird 今日はいい天気ですね \
         --dep-model ~/.cache/monaka/dep_bccwj_bert_attn/sd_0,~/.cache/monaka/dep_bccwj_bert_attn/sd_1
+
+.. _parse:
 
 文の解析 (parse)
 =================
@@ -397,6 +405,8 @@ cabocha2ud に渡す長単位の素性のうち、活用型・活用形は長単
     monaka predict-dep dep_bccwj_bert_attn input.jsonl                        # JSON-L で出力
     monaka predict-dep dep_bccwj_bert_attn input.jsonl --encoder-name ud      # 簡易な CoNLL-U 形式で出力
 
+.. _output-formats:
+
 出力形式
 =========
 
@@ -427,6 +437,8 @@ cabocha2ud に渡す長単位の素性のうち、活用型・活用形は長単
     monaka parse bccwj_core_bigbird 今日はいい天気ですね --output-format bunsetsu-split
 
     今日は いい 天気ですね
+
+.. _mecab-format:
 
 MeCab 形式のフォーマット指定
 -----------------------------
