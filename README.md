@@ -24,6 +24,7 @@ Optional features are installed with extras:
 | extra | for |
 |-------|-----|
 | `dep` | Bunsetsu dependency parsing (`ufal.chu_liu_edmonds`) |
+| `onnx` | ONNX Runtime inference and `monaka export-onnx` |
 | `mcp` | MCP server `monaka_mcp` (Python 3.10+) |
 | `train` | training models with `monaka_train` |
 | `doc` | building the documentation |
@@ -382,6 +383,19 @@ monaka parse bccwj_core_bigbird_cv0,bccwj_core_bigbird_cv1 今日はいい天気
 monaka predict bccwj_core_bigbird input.jsonl --device 0
 ```
 The input of `predict` is a JSON-L file in which each line has a `"sentence"` field.
+
+### Faster CPU inference with ONNX (int8)
+Models can be exported to ONNX and quantized to int8 for faster CPU inference (requires the `onnx` extra: `pip install "monaka[onnx]"`).
+All members of an ensemble are exported together into one `model.onnx`, and the output directory can be used as a model name:
+```sh
+monaka export-onnx bccwj_core_bigbird ~/.cache/monaka/bccwj_core_bigbird_onnx_int8 --int8
+monaka export-onnx dep_bccwj_bert_attn ~/.cache/monaka/dep_bccwj_bert_attn_onnx_int8 --int8 --dep
+monaka parse bccwj_core_bigbird_onnx_int8 今日はいい天気ですね --dep-model dep_bccwj_bert_attn_onnx_int8
+```
+On 50 modern Japanese sentences (Apple M2, 2 threads), int8 ONNX took about 0.22 s per sentence for LUW/bunsetsu + dependency parsing
+(PyTorch: about 1.06 s), and gave the same LUW/bunsetsu results and 317 of 318 identical heads.
+`MONAKA_ONNX_THREADS` sets the number of threads used by ONNX Runtime.
+BigBird models are exported with full attention, so results may differ from PyTorch for inputs longer than 704 subwords.
 
 ## Evaluation
 
