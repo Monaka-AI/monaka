@@ -235,6 +235,16 @@ for b in doc.bunsetsu:
     print(b.text, "->", b.head.text if b.head else "ROOT", b.dep)
 ```
 
+`ud` コンポーネントを (`dependency` の後に) 加えると、[cabocha2ud](https://github.com/udjapanese/cabocha2ud) で UD 形式に変換し、spaCy のように短単位・長単位の係り受け (`head`、`dep`、`children`、`upos` など) を参照できます。根の `head` は `None` です:
+```python
+nlp = monaka.load("bccwj_core_bigbird", dep_model="dep_bccwj_bert_attn", ud=True)  # or nlp.add_pipe("ud")
+doc = nlp("東京都立大学に行った。")
+for t in doc:          # SUW
+    print(t.text, t.upos, t.dep, t.head.text if t.head else "ROOT")   # 大学 NOUN obl 行っ
+for l in doc.luws:     # LUW
+    print(l.text, l.upos, l.dep, l.head.text if l.head else "ROOT")   # 東京都立大学 PROPN obl 行っ
+```
+
 多数の文をバッチで処理し、任意の `--output-format` で書き出せます:
 ```python
 for doc in nlp.pipe(sentences, batch_size=64):
@@ -257,6 +267,7 @@ nlp.add_pipe("noun_luws", after="luw")
 | `luw` | 長単位の境界・品詞と文節境界 (モデルのアンサンブルに対応) | `model`, `device`, `batch_size`, `model_dir` |
 | `dependency` | 文節係り受け (`luw` の後に置く) | `model`, `device`, `batch_size`, `left2right` |
 | `luw_lemma` | 長単位の語彙素 (`luw` の後に置く) | `model`, `device`, `min_suws` |
+| `ud` | cabocha2ud による UD 変換。短単位・長単位の係り受けを `token.dep`、`token.head`、`luw.dep`、`luw.head` などで参照 (`dependency` の後に置く) | `unit`, `cabocha2ud_conf` |
 
 モデル名は `monaka` コマンドと同じ方法で解決 (およびダウンロード) され、
 `dic_dir` / `model_dir` (または `MONAKA_DIC_DIR` / `MONAKA_MODEL_DIR`) も反映されます。
