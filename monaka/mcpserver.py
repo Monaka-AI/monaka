@@ -56,7 +56,8 @@ Claude などの MCP クライアントから、Monaka の文節区切り・長�
 * ``MONAKA_MODEL_DIR`` / ``MONAKA_DIC_DIR``: モデル・辞書置き場 (monaka 共通)
 * ``MONAKA_CABOCHA2UD_DIR``: UD 形式への変換に使う cabocha2ud の置き場 (monaka 共通)。
   parse の UD 形式 (``output_format="conllu"``) は、cabocha2ud が用意されている場合だけ使える
-  (``monaka download cabocha2ud``)。サーバーは cabocha2ud を自動でインストールしない
+  (``monaka download cabocha2ud``)。サーバーは cabocha2ud を自動でインストールしない。
+  cabocha2ud は別プロセスとして常駐させ、変換のたびに要求を送る
 
 API キーか OAuth のどちらかを設定すると、HTTP での呼び出しに認証が必要になる (両方の併用も可)。
 OAuth を設定すると、MCP の認可仕様に沿って ``/.well-known/oauth-protected-resource`` で
@@ -270,7 +271,12 @@ class Engine:
             # トークナイザの読み込みなど、最初の解析だけにかかる処理を済ませておく
             self.analyze(["今日はいい天気ですね。"], dic)
             if settings.dep_model is not None:
-                self.analyze(["今日はいい天気ですね。"], dic, dependency=True)
+                docs = self.analyze(["今日はいい天気ですね。"], dic, dependency=True)
+                # cabocha2ud があれば、常駐させて 1 回変換しておく
+                try:
+                    to_conllu(docs)
+                except RuntimeError:
+                    pass
 
     def pipeline(self, dic: str, dependency: bool = False):
         dsl = self._components()
@@ -482,6 +488,10 @@ def to_cabocha(doc) -> str:
 UnitParam = Literal["suw", "luw"]
 
 
+_ud_worker = None
+_ud_worker_lock = threading.Lock()
+
+
 def cabocha2ud_dir() -> str:
     """UD 形式への変換に使う cabocha2ud の置き場を返す (用意されていなければ RuntimeError)
 
@@ -494,6 +504,20 @@ def cabocha2ud_dir() -> str:
         raise RuntimeError("UD (conllu) output is not enabled on this server")
 
 
+def ud_worker():
+    """UD 形式への変換に使う、常駐させた cabocha2ud (:py:class:`~monaka.ud_util.Cabocha2UDWorker`) を返す
+
+    呼び出しごとに cabocha2ud を起動すると 1 回あたり 0.4〜1.5 秒ほどかかるため、1 つ常駐させて共有する。
+    """
+    global _ud_worker
+    base = cabocha2ud_dir()
+    with _ud_worker_lock:
+        if _ud_worker is None or _ud_worker.cabocha2ud_dir != base:
+            from monaka.ud_util import Cabocha2UDWorker
+            _ud_worker = Cabocha2UDWorker(base)
+        return _ud_worker
+
+
 def to_conllu(docs: Sequence[Any], unit: str = "suw") -> str:
     """係り受け解析済みの Doc を、cabocha2ud でまとめて UD 形式 (CoNLL-U) にする
 
@@ -501,9 +525,10 @@ def to_conllu(docs: Sequence[Any], unit: str = "suw") -> str:
     cabocha2ud が変換できなかった文は、トークンを含まないコメント行 (``# text`` と ``# error``) だけにする。
     """
     from monaka import dsl
-    base = cabocha2ud_dir()
+    worker = ud_worker()
     try:
-        outs = dsl.to_conllu(docs, unit=unit, cabocha2ud_dir=base, sent_ids=list(range(1, len(docs) + 1)))
+        outs = dsl.to_conllu(docs, unit=unit, cabocha2ud_dir=worker.cabocha2ud_dir,
+                             sent_ids=list(range(1, len(docs) + 1)), worker=worker, timeout=settings.timeout)
     except RuntimeError:
         logger.exception("UD conversion (cabocha2ud) failed")
         raise RuntimeError("UD conversion failed")

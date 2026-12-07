@@ -1543,7 +1543,8 @@ def load(model: Union[str, List[str], None] = "bccwj_core_bigbird", dic: str = "
 
 
 def to_conllu(docs: Iterable[Doc], unit: str = "suw", cabocha2ud_dir: Optional[str] = None,
-              cabocha2ud_conf: str = "bccwj", sent_ids: Optional[Sequence[Any]] = None) -> List[Optional[str]]:
+              cabocha2ud_conf: str = "bccwj", sent_ids: Optional[Sequence[Any]] = None,
+              worker=None, timeout: Optional[float] = None) -> List[Optional[str]]:
     """係り受け解析を行った複数の文を、cabocha2ud でまとめて UD 形式 (CoNLL-U) に変換する
 
     :py:meth:`Doc.format` の "conllu" と同じ変換を、cabocha2ud を 1 回だけ実行して行う。
@@ -1556,6 +1557,8 @@ def to_conllu(docs: Iterable[Doc], unit: str = "suw", cabocha2ud_dir: Optional[s
         cabocha2ud_conf: 変換の設定 (cabocha2ud の conf/<名前>_<unit>_args.yaml の「名前」か設定ファイルへのパス).
             Defaults to "bccwj" (BCCWJ 用の規則).
         sent_ids: 出力の sent_id (省略時は 0 からの通し番号)
+        worker: 常駐させた cabocha2ud (:py:class:`~monaka.ud_util.Cabocha2UDWorker`)。何度も変換する場合に速い
+        timeout: worker を使う場合に、変換を待つ秒数
 
     Returns:
         List[Optional[str]]: 文ごとの UD 形式のテキスト。係り受け解析の対象にならなかった文
@@ -1567,7 +1570,8 @@ def to_conllu(docs: Iterable[Doc], unit: str = "suw", cabocha2ud_dir: Optional[s
         sent_ids = list(range(len(docs)))
     if len(sent_ids) != len(docs):
         raise ValueError(f"length of sent_ids ({len(sent_ids)}) and docs ({len(docs)}) differ")
-    enc = Cabocha2UDDepEncoder(unit=unit, cabocha2ud_dir=cabocha2ud_dir, cabocha2ud_conf=cabocha2ud_conf)
+    enc = Cabocha2UDDepEncoder(unit=unit, cabocha2ud_dir=cabocha2ud_dir, cabocha2ud_conf=cabocha2ud_conf,
+                               worker=worker, timeout=timeout)
     targets, data = list(), list()
     for i, (doc, sid) in enumerate(zip(docs, sent_ids)):
         if doc._dep_raw is None:

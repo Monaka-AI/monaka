@@ -666,13 +666,19 @@ class Cabocha2UDDepEncoder(DepEncoder):
         cabocha2ud_conf (str, optional): 変換の設定。cabocha2ud の conf/<名前>_<unit>_args.yaml の「名前」
             (bccwj, default, gsd など) か、設定ファイルへのパス. Defaults to "bccwj".
         auto_install (bool, optional): cabocha2ud がなければ自動でインストールする. Defaults to True.
+        worker (Cabocha2UDWorker, optional): 常駐させた cabocha2ud (:py:class:`~monaka.ud_util.Cabocha2UDWorker`)。
+            指定すると、変換のたびに cabocha2ud を起動せず、このワーカーで変換する (サーバーなどで何度も変換する場合に速い)。
+        timeout (float, optional): worker を使う場合に、変換を待つ秒数. Defaults to None (待ち続ける).
 
     :py:class:`~Registrable` で呼び出す際は"conllu"
     """
 
     def __init__(self, unit: str = "suw", cabocha2ud_dir: Optional[str] = None,
-                 cabocha2ud_conf: str = CABOCHA2UD_DEFAULT_CONF, auto_install: bool = True, **kwargs) -> None:
+                 cabocha2ud_conf: str = CABOCHA2UD_DEFAULT_CONF, auto_install: bool = True,
+                 worker=None, timeout: Optional[float] = None, **kwargs) -> None:
         super().__init__(**kwargs)
+        self.worker = worker
+        self.timeout = timeout
         if unit not in UD_UNITS:
             raise ValueError(f"unit must be one of {', '.join(UD_UNITS)}: {unit}")
         self.unit = unit
@@ -727,12 +733,17 @@ class Cabocha2UDDepEncoder(DepEncoder):
                     # cabocha2ud は sent_id ごとの手修正 (patch_fix) をコーパスの正解データ用に持っているので、
                     # 解析結果に当たらないよう内部の番号で変換し、あとで元の sent_id に戻す
                     f.write(self.excabocha.encode(dict(o, sent_id=f"monaka-{i}"), doc_index=i) + "\n")
-            env = dict(os.environ, PYTHONUTF8="1")
-            proc = subprocess.run([sys.executable, "-m", "cabocha2ud", src, "-c", self.conf, "-w", dst],
-                                  cwd=self.cabocha2ud_dir, env=env, capture_output=True, text=True,
-                                  encoding="utf-8", errors="replace")
-            if proc.returncode != 0 or not os.path.exists(dst):
-                raise RuntimeError(f"cabocha2ud failed (exit code {proc.returncode}):\n{proc.stderr[-2000:]}")
+            if self.worker is not None:
+                self.worker.convert(src, dst, self.conf, timeout=self.timeout)
+                if not os.path.exists(dst):
+                    raise RuntimeError("cabocha2ud did not write the output")
+            else:
+                env = dict(os.environ, PYTHONUTF8="1")
+                proc = subprocess.run([sys.executable, "-m", "cabocha2ud", src, "-c", self.conf, "-w", dst],
+                                      cwd=self.cabocha2ud_dir, env=env, capture_output=True, text=True,
+                                      encoding="utf-8", errors="replace")
+                if proc.returncode != 0 or not os.path.exists(dst):
+                    raise RuntimeError(f"cabocha2ud failed (exit code {proc.returncode}):\n{proc.stderr[-2000:]}")
             with open(dst, encoding="utf-8") as f:
                 blocks = [b.strip("\n") for b in f.read().split("\n\n") if b.strip()]
         converted: Dict[str, str] = dict()
