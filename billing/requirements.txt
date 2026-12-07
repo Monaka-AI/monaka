@@ -1,0 +1,9 @@
+# Monaka の課金サービス (billing/app.py) の依存パッケージ
+starlette>=0.40
+uvicorn>=0.30
+itsdangerous>=2.1
+python-multipart>=0.0.9
+httpx>=0.27
+pyjwt[crypto]>=2.10
+stripe>=12.0
+google-cloud-firestore>=2.16

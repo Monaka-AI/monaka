@@ -216,7 +216,7 @@ Claude のカスタムコネクタなどから利用者ごとにサインイン�
   エラー (``MONAKA_MCP_PURCHASE_URL`` を設定すると購入ページの案内付き) を返します。
   解析に成功した文数だけを数えます。
 * 文数は、その月のプランの文数 → パック残高の順に減らします。月の区切りは日本時間の月初で、
-  プランの文数は翌月に繰り越しません。
+  プランの文数は翌月に繰り越しません。パック残高に期限 (``credits_until``) がある場合、期限を過ぎた残高は使えません。
 
   .. list-table::
      :header-rows: 1
@@ -252,9 +252,9 @@ Claude のカスタムコネクタなどから利用者ごとにサインイン�
     # 利用状況を見る、無制限の利用者の一覧
     monaka_mcp_admin show "auth0|abcdef"
     monaka_mcp_admin list --unlimited
-    # プラン・パック残高を手動で設定する (課金の連携までの暫定・テスト用)
+    # プラン・パック残高を手動で設定する (テスト用や、課金サービスを使わずに付与する場合)
     monaka_mcp_admin set-plan "auth0|abcdef" light --until 2027-01-31
-    monaka_mcp_admin add-credits "auth0|abcdef" 4000
+    monaka_mcp_admin add-credits "auth0|abcdef" 4000 --days 365
 
 管理コマンドの操作は、保存先に記録します (Firestore では ``admin_log`` コレクション)。
 
@@ -372,5 +372,6 @@ HTTP で公開する場合は、回数制限がかかります (``streamable-htt
 =========
 
 * API キーか OAuth のどちらも設定しない場合、HTTP でも認証なしで呼び出せます。
-* 課金 (購入・サブスクの決済) には、まだ対応していません。プランとパック残高は ``monaka_mcp_admin`` で設定します。
+* 購入・サブスクの決済は、MCP サーバーとは別の課金サービス (リポジトリの ``billing/``。Stripe を使用) で行います。
+  課金サービスは同じ保存先のプラン・パック残高を更新します。
 * ``mcp`` パッケージの 1.x と 2.x の両方で動きます。

@@ -1,0 +1,7 @@
+# gcloud builds submit でアップロードするファイル
+*
+!Dockerfile
+!.dockerignore
+!requirements.txt
+!app.py
+!mcp_usage.py

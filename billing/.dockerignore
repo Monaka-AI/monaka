@@ -1,0 +1,5 @@
+# イメージには requirements.txt・app.py・mcp_usage.py だけを使う
+*
+!requirements.txt
+!app.py
+!mcp_usage.py

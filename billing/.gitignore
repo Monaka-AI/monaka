@@ -1,0 +1,4 @@
+# ビルドの前に ../monaka/mcp_usage.py からコピーするファイル
+mcp_usage.py
+__pycache__/
+.pytest_cache/

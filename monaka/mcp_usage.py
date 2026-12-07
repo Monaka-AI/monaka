@@ -9,7 +9,7 @@
 
 1. 無制限の利用者 (管理者・開発者・テストユーザーなど) は、記録だけして減らさない
 2. その月のプランの文数 (無料プランは月 ``free_quota`` 文、サブスクはプランの文数)。翌月に繰り越さない
-3. パック残高 (``credits``)
+3. パック残高 (``credits``)。 ``credits_until`` (最後に購入してから 12 か月など) を過ぎたら使えない
 
 月の区切りは日本時間 (UTC+9) の月初。
 
@@ -21,9 +21,12 @@
 
 Firestore のデータ (コレクション名には ``MONAKA_MCP_FIRESTORE_PREFIX`` が前に付く):
 
-* ``users/{利用者ID}``: plan, plan_until, role, unlimited, unlimited_until, credits, created_at, last_seen
+* ``users/{利用者ID}``: plan, plan_until, role, unlimited, unlimited_until, credits, credits_until,
+  stripe_customer_id, stripe_subscription_id, created_at, last_seen
 * ``usage/{利用者ID}_{YYYYMM}``: user_id, month, sentences, plan_sentences, credit_sentences, calls, by_tool, updated_at
-* ``admin_log/{自動ID}``: 管理コマンドの記録 (誰が、いつ、何をしたか)
+* ``admin_log/{自動ID}``: 管理コマンド・課金による変更の記録 (誰が、いつ、何をしたか)
+* ``billing_events/{イベントID}``: 処理済みの課金イベント (同じイベントを2回処理しないため)
+* ``stripe_customers/{Stripe の顧客ID}``: Stripe の顧客と利用者の対応
 
 管理コマンド (``monaka_mcp_admin``) で、無制限の権限の付与・取り消し、プランやパック残高の設定、
 利用状況の確認ができる。
@@ -89,13 +92,26 @@ class Account:
     unlimited: bool = False
     unlimited_until: Optional[_dt.datetime] = None
     credits: int = 0
+    credits_until: Optional[_dt.datetime] = None
+    stripe_customer_id: Optional[str] = None
+    stripe_subscription_id: Optional[str] = None
 
     @classmethod
     def from_dict(cls, user_id: str, d: Optional[Dict[str, Any]]) -> "Account":
         d = d or dict()
         return cls(user_id=user_id, plan=d.get("plan") or "free", plan_until=_as_utc(d.get("plan_until")),
                    role=d.get("role") or "user", unlimited=bool(d.get("unlimited", False)),
-                   unlimited_until=_as_utc(d.get("unlimited_until")), credits=int(d.get("credits") or 0))
+                   unlimited_until=_as_utc(d.get("unlimited_until")), credits=int(d.get("credits") or 0),
+                   credits_until=_as_utc(d.get("credits_until")),
+                   stripe_customer_id=d.get("stripe_customer_id") or None,
+                   stripe_subscription_id=d.get("stripe_subscription_id") or None)
+
+    def effective_credits(self, now: Optional[_dt.datetime] = None) -> int:
+        """使えるパック残高 (期限切れなら 0)"""
+        now = now or _now()
+        if self.credits_until is not None and self.credits_until <= now:
+            return 0
+        return max(self.credits, 0)
 
     def is_unlimited(self, now: Optional[_dt.datetime] = None) -> bool:
         if self.user_id.startswith("apikey:"):  # API キー (内部・サービス用) は常に無制限
@@ -126,6 +142,7 @@ class Status:
     remaining: Optional[int]  # 使える残り文数の合計 (無制限なら None)
     unlimited_until: Optional[str] = None
     plan_until: Optional[str] = None
+    credits_until: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -137,11 +154,13 @@ def compute_status(account: Account, used: int, free_quota: int, now: Optional[_
     quota = free_quota if plan == "free" else PLAN_QUOTAS[plan]
     monthly_remaining = max(quota - used, 0)
     unlimited = account.is_unlimited(now)
+    credits = account.effective_credits(now)
     return Status(user_id=account.user_id, plan=plan, role=account.role, unlimited=unlimited, month=month_key(now),
-                  used=used, monthly_quota=quota, monthly_remaining=monthly_remaining, credits=max(account.credits, 0),
-                  remaining=None if unlimited else monthly_remaining + max(account.credits, 0),
+                  used=used, monthly_quota=quota, monthly_remaining=monthly_remaining, credits=credits,
+                  remaining=None if unlimited else monthly_remaining + credits,
                   unlimited_until=account.unlimited_until.isoformat() if account.unlimited_until else None,
-                  plan_until=account.plan_until.isoformat() if account.plan_until else None)
+                  plan_until=account.plan_until.isoformat() if account.plan_until else None,
+                  credits_until=account.credits_until.isoformat() if account.credits_until and credits else None)
 
 
 def split_consumption(status: Status, n: int) -> Dict[str, int]:
@@ -150,6 +169,16 @@ def split_consumption(status: Status, n: int) -> Dict[str, int]:
         return {"plan": 0, "credits": 0}
     from_plan = min(n, status.monthly_remaining)
     return {"plan": from_plan, "credits": min(n - from_plan, status.credits)}
+
+
+def _apply_credits(user: Dict[str, Any], add: int, until: Optional[_dt.datetime], now: _dt.datetime) -> Dict[str, Any]:
+    """パック残高に add を足した credits / credits_until を返す (期限切れの残高は 0 から数え直す)"""
+    acc = Account.from_dict("", user)
+    out: Dict[str, Any] = {"credits": max(acc.effective_credits(now) + add, 0)}
+    if until is not None:
+        cur = acc.credits_until if acc.credits_until is not None and acc.credits_until > now else None
+        out["credits_until"] = max(until, cur) if cur is not None else until
+    return out
 
 
 class UsageStore:
@@ -180,6 +209,31 @@ class UsageStore:
         raise NotImplementedError
 
     def list_accounts(self, role: Optional[str] = None, unlimited_only: bool = False) -> List[Account]:
+        raise NotImplementedError
+
+    def billing_update(self, user_id: str, event_id: Optional[str], actor: str, action: str,
+                       set_fields: Optional[Dict[str, Any]] = None, add_credits: int = 0,
+                       credits_until: Optional[_dt.datetime] = None) -> bool:
+        """課金による変更を、1 回だけ (event_id ごとに) まとめて行う
+
+        set_fields (Account の項目) を設定し、パック残高に add_credits を足す。credits_until を指定すると、
+        パックの期限を今の期限と比べて遅いほうにする (期限切れの残高に足す場合は、残高を 0 から数え直す)。
+
+        Args:
+            event_id: 課金イベントの ID (Stripe のイベント ID)。処理済みなら何もしない。None なら常に行う
+            actor / action: 変更の記録 (admin_log) に残す内容
+
+        Returns:
+            bool: 変更した場合 True、処理済みのイベントだった場合 False
+        """
+        raise NotImplementedError
+
+    def link_customer(self, user_id: str, customer_id: str) -> None:
+        """Stripe の顧客を利用者に結び付ける"""
+        raise NotImplementedError
+
+    def find_user_by_customer(self, customer_id: str) -> Optional[str]:
+        """Stripe の顧客に結び付いた利用者 ID (なければ None)"""
         raise NotImplementedError
 
     # ---- 共通の処理 ----
@@ -214,6 +268,8 @@ class MemoryUsageStore(UsageStore):
         self.users: Dict[str, Dict[str, Any]] = dict()
         self.usage: Dict[str, Dict[str, Any]] = dict()
         self.log: List[Dict[str, Any]] = list()
+        self.events: Dict[str, Dict[str, Any]] = dict()
+        self.customers: Dict[str, str] = dict()
 
     def _get(self, user_id, month):
         with self._lock:
@@ -237,7 +293,8 @@ class MemoryUsageStore(UsageStore):
             u["calls"] += 1
             u["by_tool"][tool] = u["by_tool"].get(tool, 0) + n
             u["updated_at"] = now
-            user["credits"] = max(int(user.get("credits", 0)) - c["credits"], 0)
+            if c["credits"]:
+                user["credits"] = max(int(user.get("credits", 0)) - c["credits"], 0)
             return compute_status(Account.from_dict(user_id, user), int(u["sentences"]), self.free_quota, now)
 
     def update_account(self, user_id, actor, action, **fields):
@@ -253,6 +310,33 @@ class MemoryUsageStore(UsageStore):
         with self._lock:
             out = [Account.from_dict(k, v) for k, v in self.users.items()]
         return [a for a in out if (role is None or a.role == role) and (not unlimited_only or a.unlimited)]
+
+    def billing_update(self, user_id, event_id, actor, action, set_fields=None, add_credits=0, credits_until=None):
+        with self._lock:
+            if event_id is not None:
+                if event_id in self.events:
+                    return False
+                self.events[event_id] = {"user_id": user_id, "action": action, "at": _now()}
+            now = _now()
+            user = self.users.setdefault(_doc_id(user_id), {"plan": "free", "role": "user", "unlimited": False,
+                                                            "credits": 0, "created_at": now})
+            fields = dict(set_fields or {})
+            if add_credits or credits_until is not None:
+                fields.update(_apply_credits(user, add_credits, credits_until, now))
+            user.update(fields)
+            self.log.append({"actor": actor, "action": action, "user_id": user_id, "fields": fields,
+                             "event_id": event_id, "at": now})
+            return True
+
+    def link_customer(self, user_id, customer_id):
+        with self._lock:
+            self.customers[customer_id] = user_id
+            self.users.setdefault(_doc_id(user_id), {"plan": "free", "role": "user", "unlimited": False,
+                                                     "credits": 0, "created_at": _now()})["stripe_customer_id"] = customer_id
+
+    def find_user_by_customer(self, customer_id):
+        with self._lock:
+            return self.customers.get(customer_id)
 
 
 class FirestoreUsageStore(UsageStore):
@@ -340,6 +424,43 @@ class FirestoreUsageStore(UsageStore):
                                                for k, v in fields.items()},
                                     "at": fs.SERVER_TIMESTAMP})
         return Account.from_dict(user_id, user_ref.get().to_dict())
+
+    def billing_update(self, user_id, event_id, actor, action, set_fields=None, add_credits=0, credits_until=None):
+        fs = self._fs
+        user_ref = self._col("users").document(_doc_id(user_id))
+        event_ref = self._col("billing_events").document(event_id) if event_id is not None else None
+        log_ref = self._col("admin_log").document()
+
+        @fs.transactional
+        def txn(transaction):
+            if event_ref is not None and event_ref.get(transaction=transaction).exists:
+                return False
+            now = _now()
+            snap = user_ref.get(transaction=transaction)
+            user = snap.to_dict() if snap.exists else {"plan": "free", "role": "user", "unlimited": False,
+                                                        "credits": 0, "created_at": now}
+            fields = dict(set_fields or {})
+            if add_credits or credits_until is not None:
+                fields.update(_apply_credits(user, add_credits, credits_until, now))
+            transaction.set(user_ref, dict(user if not snap.exists else {}, **fields), merge=True)
+            if event_ref is not None:
+                transaction.set(event_ref, {"user_id": user_id, "action": action, "at": fs.SERVER_TIMESTAMP})
+            transaction.set(log_ref, {"actor": actor, "action": action, "user_id": user_id, "event_id": event_id,
+                                      "fields": {k: (v.isoformat() if isinstance(v, _dt.datetime) else v)
+                                                 for k, v in fields.items()},
+                                      "at": fs.SERVER_TIMESTAMP})
+            return True
+
+        return txn(self.client.transaction())
+
+    def link_customer(self, user_id, customer_id):
+        self._col("stripe_customers").document(customer_id).set({"user_id": user_id,
+                                                                  "at": self._fs.SERVER_TIMESTAMP})
+        self._col("users").document(_doc_id(user_id)).set({"stripe_customer_id": customer_id}, merge=True)
+
+    def find_user_by_customer(self, customer_id):
+        snap = self._col("stripe_customers").document(customer_id).get()
+        return (snap.to_dict() or {}).get("user_id") if snap.exists else None
 
     def list_accounts(self, role=None, unlimited_only=False):
         q = self._col("users")
@@ -456,6 +577,8 @@ def admin_main(argv: Optional[List[str]] = None, store: Optional[UsageStore] = N
     c = sub.add_parser("add-credits", help="パック残高を増やす (負の数で減らす)")
     c.add_argument("user_id")
     c.add_argument("sentences", type=int)
+    c.add_argument("--until", default=None, help="パックの期限 (例: 2027-12-31。今の期限より遅い場合だけ延ばす)")
+    c.add_argument("--days", type=int, default=None, help="今日から何日間有効か (パックは通常 365)")
     ls = sub.add_parser("list", help="利用者の一覧")
     ls.add_argument("--role", choices=list(ROLES), default=None)
     ls.add_argument("--unlimited", action="store_true", help="無制限の権限を持つ利用者だけ")
@@ -481,9 +604,10 @@ def admin_main(argv: Optional[List[str]] = None, store: Optional[UsageStore] = N
         _print(store.update_account(args.user_id, actor, "set-plan", plan=args.plan,
                                     plan_until=_parse_until(args.until, None)))
     elif args.cmd == "add-credits":
-        acc = store.get_account(args.user_id)
-        _print(store.update_account(args.user_id, actor, "add-credits",
-                                    credits=max(acc.credits + args.sentences, 0)))
+        until = _parse_until(args.until, args.days) if (args.until or args.days is not None) else None
+        store.billing_update(args.user_id, None, actor, "add-credits", add_credits=args.sentences,
+                             credits_until=until)
+        _print(store.get_account(args.user_id))
     elif args.cmd == "list":
         _print(store.list_accounts(role=args.role, unlimited_only=args.unlimited))
 
