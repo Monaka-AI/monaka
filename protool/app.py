@@ -65,7 +65,7 @@ with st.sidebar:
 # ------------------------------------------------------------ main: input
 st.title("Monaka 長単位解析")
 st.write("短単位情報の入ったファイル (CSV / TSV / Excel) をアップロードすると、"
-         "`monaka predict-bccwj` と同じ処理で文節境界と長単位 (境界・書字形・読み・品詞・活用) を付与します。")
+         "`monaka_cli predict-bccwj` と同じ処理で文節境界と長単位 (境界・書字形・読み・品詞・活用) を付与します。")
 
 uploaded = st.file_uploader("入力ファイル", type=["csv", "tsv", "txt", "xlsx"])
 if uploaded is None:
@@ -154,7 +154,7 @@ if not result or result["key"] != run_key:
 # ------------------------------------------------------------ result
 rows = result["rows"]
 columns = R.output_columns(output_format)
-st.success(f"解析が終わりました ({len(rows):,} 行, モデル: {', '.join(os.path.basename(m) for m in result['models'])})")
+st.success(f"解析が終わりました ({len(rows):,} 行, モデル: {', '.join(R.model_label(m, model_dir_root) for m in result['models'])})")
 
 st.subheader("結果プレビュー")
 df = to_frame(rows[:PREVIEW_ROWS], columns)
