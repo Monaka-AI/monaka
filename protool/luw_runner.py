@@ -1,6 +1,6 @@
 """短単位ファイル (CSV / TSV / xlsx) に長単位解析をかけるための処理 (UI から独立した部分)
 
-``monaka predict-bccwj`` と同じ処理を、ファイルの読み書き以外は monaka のコードをそのまま使って行う。
+``monaka_cli predict-bccwj`` と同じ処理を、ファイルの読み書き以外は monaka のコードをそのまま使って行う。
 
 * 文への分割: :py:func:`monaka.cli.to_sentence` / :py:func:`monaka.cli.monaka_loader`
 * 列の並び (見出し行がない場合): :py:data:`monaka.cli.SUW_LIST` / :py:data:`monaka.cli.BCPEXPORT_LIST`
@@ -171,30 +171,67 @@ def to_sentences(records: List[Dict[str, str]]) -> List[Dict]:
 
 # ---------------------------------------------------------------- models
 
+# 長単位解析 (EnsemblePredictor) のモデルの model_name。ChunkDep (係り受け解析) は除く
+LUW_MODEL_NAMES = {"WordTagging", "SeqTagging"}
+
+
 def _is_luw_model(path: str) -> bool:
+    """path が学習済みの長単位解析モデルのフォルダ (config.json, labels.json, *.pt) か"""
     if not os.path.isfile(os.path.join(path, "labels.json")):
         return False
     if not any(f.endswith(".pt") for f in os.listdir(path)):
         return False
     try:
         with open(os.path.join(path, "config.json"), encoding="utf-8") as f:
-            return "dataeset_options" in json.load(f)
+            config = json.load(f)
     except (OSError, ValueError):
         return False
+    return "dataeset_options" in config and config.get("model_name") in LUW_MODEL_NAMES
+
+
+def luw_model_dirs(path: str) -> List[str]:
+    """path にある長単位解析モデルのフォルダのリスト。モデルでなければ空
+
+    monaka.cli.find_model_dirs と同じく、path 自体がモデルのフォルダならそれだけを、
+    直下に複数のモデル (cv_0, cv_1, ... のような交差検定やシード違い) を持つフォルダなら
+    それらすべてを返す (EnsemblePredictor でアンサンブルされる)。直下のモデル (config.json のある
+    サブフォルダ) は、すべて長単位解析モデルでなければならない。
+    """
+    if not os.path.isdir(path):
+        return []
+    if os.path.isfile(os.path.join(path, "config.json")):
+        return [path] if _is_luw_model(path) else []
+    subs = sorted(os.path.join(path, d) for d in os.listdir(path)
+                  if os.path.isfile(os.path.join(path, d, "config.json")))
+    if subs and all(_is_luw_model(s) for s in subs):
+        return subs
+    return []
 
 
 def list_models(model_dir_root: Optional[str] = None) -> List[str]:
-    """インストール済みの長単位解析モデル (モデル群を先頭に) の名前を返す"""
+    """インストール済みの長単位解析モデル (モデル群を先頭に) の名前を返す
+
+    モデル置き場の直下にある、学習済みモデルのフォルダと、直下に複数のモデルを持つフォルダの両方を挙げる。
+    """
     base = get_model_dir(model_dir_root)
     if not os.path.isdir(base):
         return []
-    singles = sorted(d for d in os.listdir(base) if _is_luw_model(os.path.join(base, d)))
-    groups = [g for g, members in GITHUB_MODEL_GROUPS.items() if all(m in singles for m in members)]
-    return groups + singles
+    models = sorted(d for d in os.listdir(base) if luw_model_dirs(os.path.join(base, d)))
+    groups = [g for g, members in GITHUB_MODEL_GROUPS.items() if all(m in models for m in members)]
+    return groups + models
 
 
 def resolve_models(model: str, model_dir_root: Optional[str] = None, auto_download: bool = False) -> List[str]:
     return resolve_model_dirs(model, auto_download=auto_download, model_dir=model_dir_root)
+
+
+def model_label(model_dir: str, model_dir_root: Optional[str] = None) -> str:
+    """モデルフォルダの表示名 (モデル置き場からの相対パス。置き場の外ならフォルダのパス)"""
+    base = get_model_dir(model_dir_root)
+    path = os.path.abspath(model_dir)
+    if os.path.commonpath([base, path]) == base:
+        return os.path.relpath(path, base)
+    return path
 
 
 def available_devices() -> List[str]:
