@@ -30,6 +30,15 @@ model_dir = "/opt/monaka/models"
   (例: `PROTOOL_CONFIG=/etc/protool/config.toml streamlit run protool/app.py`)。指定したファイルがなければエラーになります。
 - 変更はブラウザでページを更新すると反映されます (再起動は不要)。
 
+モデル置き場の直下にある次のフォルダを、長単位解析モデルとして画面の「モデル」に表示します。
+
+- 学習済みモデルのフォルダ (`config.json`, `labels.json`, `*.pt` を含むもの)。例: `bccwj_core_bigbird_cv0`
+- 直下に複数の学習済みモデルを持つフォルダ (交差検定 `cv_0`, `cv_1`, … やシード違いなど)。
+  例: `heian_all_bigbird/cv_0`〜`cv_2`。選ぶと直下のモデルすべてのアンサンブルで解析します
+  (`predict-bccwj` にそのフォルダを指定したときと同じ)
+
+係り受け解析のモデル (`model_name` が `ChunkDep`) や ONNX のモデルは表示しません。
+
 ### モデルのダウンロード
 
 長単位解析モデルが入っていなければ、設定したモデル置き場にダウンロードします:
