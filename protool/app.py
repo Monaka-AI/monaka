@@ -67,6 +67,22 @@ with st.sidebar:
     batch = st.number_input("バッチサイズ (--batch)", min_value=1, max_value=256, value=8)
     use_predicted_pos = st.checkbox("1 短単位の長単位でモデルが推定した品詞を使う (--use-predicted-pos)", value=False)
 
+    st.header("長単位表の設定")
+    st.caption("解析結果から luw_postanalysis (`python3 -m luw.postanalysis`) で、語彙素などを組み上げた長単位表を作ります。")
+    pa_problems = pa_conf.problems()
+    if output_format != "bccwj":
+        pa_problems = ["出力形式 (--output-format) が bccwj のときだけ作れます。"] + pa_problems
+    make_table = st.checkbox("解析のあとに長単位表も作る", value=not pa_problems, disabled=bool(pa_problems))
+    corpus_name = st.text_input("コーパス名 (--corpus-name)", value="", disabled=bool(pa_problems),
+                                help="長単位表の corpusName 列に入れる値")
+    use_complex = st.checkbox("複合辞・連語リストを使う", value=True, disabled=bool(pa_problems),
+                              help="オフにすると --no-complex")
+    func_split = st.checkbox("リストにない助詞・助動詞の長単位を短単位に戻す", value=True,
+                             disabled=bool(pa_problems), help="オフにすると --no-func-split")
+    if pa_problems:
+        st.warning("長単位表は作れません。\n\n" + "\n".join(f"- {p}" for p in pa_problems)
+                   + "\n\n置き場所は設定ファイルの [postanalysis] で指定します。")
+
 # ------------------------------------------------------------ main: input
 st.title("Monaka 長単位解析")
 st.write("短単位情報の入ったファイル (CSV / TSV / Excel) をアップロードすると、"
@@ -151,6 +167,10 @@ if st.button("解析を実行", type="primary"):
         st.exception(e)
         st.stop()
     st.session_state["result"] = {"key": run_key, "rows": rows, "models": model_dirs}
+    st.session_state.pop("post", None)
+    run_post = make_table
+else:
+    run_post = False
 
 result = st.session_state.get("result")
 if not result or result["key"] != run_key:
@@ -183,25 +203,21 @@ st.download_button("結果をダウンロード", data=out_bytes, file_name=R.ou
 
 # ------------------------------------------------------------ post-analysis (luw_postanalysis)
 st.divider()
-st.subheader("長単位表を作る (語彙素などの組み上げ)")
-st.write("上の解析結果から、luw_postanalysis (`python3 -m luw.postanalysis -i monaka.out -o luw.tsv --corpus-name …`) で、"
-         "長単位の語彙素・語彙素読みなどを組み上げた長単位表 (`luw_tbl` と同じ列) と確認用の一覧を作ります。")
-if output_format != "bccwj":
-    st.info("長単位表は、出力形式 (--output-format) が bccwj のときだけ作れます。")
+st.subheader("長単位表 (語彙素などの組み上げ)")
+if pa_problems:
+    st.info("長単位表は作れません (左の「長単位表の設定」を参照)。")
     st.stop()
-problems = pa_conf.problems()
-if problems:
-    st.warning("長単位表を作れません。設定ファイルの [postanalysis] を確認してください。\n\n"
-               + "\n".join(f"- {p}" for p in problems))
-    st.stop()
-
-p1, p2 = st.columns([1, 2])
-corpus_name = p1.text_input("コーパス名 (--corpus-name)", value="", help="長単位表の corpusName 列に入れる値")
-use_complex = p2.checkbox("複合辞・連語リストを使う", value=True, help="オフにすると --no-complex")
-func_split = p2.checkbox("リストにない助詞・助動詞の長単位を短単位に戻す", value=True,
-                         help="オフにすると --no-func-split")
+st.caption("luw_postanalysis の `python3 -m luw.postanalysis -i monaka.out -o luw.tsv"
+           + (f" --corpus-name {corpus_name}" if corpus_name else "")
+           + ("" if use_complex else " --no-complex") + ("" if func_split else " --no-func-split")
+           + "` と同じ処理です。")
 pa_key = (run_key, corpus_name, use_complex, func_split, pa_conf.home, pa_conf.lex_db_path)
-if st.button("長単位表を作る", type="primary"):
+cur = st.session_state.get("post")
+if not (cur and cur["key"] == pa_key) and not run_post:
+    if cur:
+        st.write("長単位表の設定が変わりました。")
+    run_post = st.button("長単位表を作る", type="primary")
+if run_post:
     try:
         with st.spinner("長単位表を作っています…"):
             post = R.postanalyze(rows, pa_conf, corpus_name=corpus_name, use_complex=use_complex,
