@@ -39,6 +39,27 @@ model_dir = "/opt/monaka/models"
 
 係り受け解析のモデル (`model_name` が `ChunkDep`) や ONNX のモデルは表示しません。
 
+### 長単位表を作る後処理 (luw_postanalysis) の置き場所
+
+解析結果から長単位表 (語彙素などを組み上げたもの) を作るには、luw_postanalysis とその辞書DB が要ります。
+既定では、luw_postanalysis の README にある本番環境の置き場所を使います。
+
+| 項目 | 既定 |
+|---|---|
+| luw_postanalysis (`luw` パッケージと `resources/`) | `/data/work/luw_postanalysis` |
+| 辞書DB | 環境変数 `LUW_LEX_DB`、なければ `/data/work/luw_postanalysis/lex/lexicon.sqlite` |
+
+ほかの場所にあるときは、`protool/config.toml` の `[postanalysis]` に書きます。
+
+```toml
+[postanalysis]
+home = "/path/to/luw_postanalysis"
+lex_db = "/path/to/luw_postanalysis/lex/lexicon.sqlite"
+```
+
+どちらかが見つからないときは、画面にその旨が出て、長単位表は作れません (長単位解析はできます)。
+luw_postanalysis は Python 3 の標準ライブラリだけで動くので、protool と同じ Python で実行します。
+
 ### モデルのダウンロード
 
 長単位解析モデルが入っていなければ、設定したモデル置き場にダウンロードします:
@@ -71,6 +92,28 @@ streamlit run protool/app.py
 3. 入力プレビューを確認して「解析を実行」
 4. 結果プレビューを確認し、「結果をダウンロード」。ファイル形式は既定で入力と同じ (CSV / TSV / xlsx) で、
    ほかの形式も選べます。ファイル名は `<入力ファイル名>_luw.<拡張子>` です。
+5. 長単位表を作るときは、「長単位表を作る」でコーパス名 (`--corpus-name`) などを指定して実行する。
+   出力形式が `bccwj` のときだけ使えます。長単位表と確認用の一覧をプレビューし、ダウンロードできます
+   (`<入力ファイル名>_luw_tbl.<拡張子>` と `<入力ファイル名>_luw_tbl.report.<拡張子>`)。
+
+## 長単位表 (luw_postanalysis)
+
+luw_postanalysis の README にある次のコマンドと同じことを、上の解析結果に対して行います。
+
+```bash
+python3 -m luw.postanalysis -i monaka.out -o luw.tsv --corpus-name KC女性雑誌
+```
+
+- 解析結果 (`predict-bccwj --output-format bccwj` の出力と同じもの) を一時ファイル `monaka.out` に書き、
+  luw_postanalysis のフォルダで `python -m luw.postanalysis` を別プロセスとして実行します。
+  辞書DB は `--lex-db` で渡します。
+- 画面の「複合辞・連語リストを使う」をオフにすると `--no-complex`、「リストにない助詞・助動詞の長単位を短単位に戻す」を
+  オフにすると `--no-func-split` を付けます。そのほかのオプション (複合辞・連語リストなど) は luw_postanalysis の既定
+  (`resources/` の下のファイル、環境変数 `LUW_COMPLEX` など) のままです。
+- 長単位表は `luw_tbl` と同じ列で、1 行が 1 長単位です。確認用の一覧は `luw.tsv.report.tsv` と同じものです。
+- TSV・列名つき・UTF-8 でダウンロードした長単位表と確認用の一覧は、上のコマンドの出力とバイト単位で同じです。
+  CSV / TSV の文字コードは、解析結果と同じく入力ファイルに合わせます。
+- 入力に `file` `start` `end` 列 (数字) がないと作れません (luw_postanalysis が長単位の位置に使うため)。
 
 ## 入力ファイルの形式
 
@@ -103,4 +146,5 @@ streamlit run protool/app.py
 ## ファイル
 
 - `app.py`: Streamlit の画面
-- `luw_runner.py`: ファイルの読み書きと解析の実行 (画面から独立。ほかのスクリプトからも使えます)
+- `luw_runner.py`: ファイルの読み書き、解析と長単位表の組み上げの実行 (画面から独立。ほかのスクリプトからも使えます)
+- `config.toml`: デプロイ先ごとの設定 (モデル置き場、luw_postanalysis の置き場所)
