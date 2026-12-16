@@ -1,6 +1,6 @@
 # 依存パッケージの既知の脆弱性を pip-audit で検査する
 #
-# monaka 本体 (全 extras) と docs/requirements.txt の依存を解決し、
+# monaka 本体 (全 extras)・docs/requirements.txt・protool/requirements.txt の依存を解決し、
 # 解決されたバージョンを PyPI の脆弱性データベースと照合する。
 # パッケージ自体はインストールしない (pip install --dry-run --report で解決結果だけ得る) ので、
 # torch のような大きな wheel もダウンロードしない。
@@ -17,12 +17,14 @@ on:
       - "pyproject.toml"
       - "requirements.txt"
       - "docs/requirements.txt"
+      - "protool/requirements.txt"
       - ".github/workflows/audit.yml"
   pull_request:
     paths:
       - "pyproject.toml"
       - "requirements.txt"
       - "docs/requirements.txt"
+      - "protool/requirements.txt"
       - ".github/workflows/audit.yml"
   schedule:
     - cron: "0 0 * * 1"
@@ -39,9 +41,11 @@ jobs:
       matrix:
         target:
           - name: package
-            spec: ".[dep,mcp,train]"
+            spec: ".[dep,mcp,onnx,train]"
           - name: docs
             spec: "-r docs/requirements.txt"
+          - name: protool
+            spec: "-r protool/requirements.txt"
     name: pip-audit (${{ matrix.target.name }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

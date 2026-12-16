@@ -40,11 +40,13 @@ dependencies = [
 # 文節係り受け解析 (monaka.dsl の "dependency" コンポーネント、DepPredictor)
 dep = ["ufal.chu_liu_edmonds"]
 # MCP サーバー (monaka_mcp)
-mcp = ["mcp>=1.30", "uvicorn", "pyjwt[crypto]>=2.10"]  # CVE-2025-66416 (DNS リバインディング対策が既定で無効) 対策
+# mcp: CVE-2025-66416 (DNS リバインディング対策が既定で無効) 対策で 1.30 以上。
+#      2.0.x / 2.1.x には CVE-2026-59951 ほかの脆弱性があり、2.x 系は 2.2.0 で修正されたため除外する
+mcp = ["mcp>=1.30,!=2.0.*,!=2.1.*", "uvicorn", "pyjwt[crypto]>=2.10"]
 # MCP サーバーの利用量の保存 (MONAKA_MCP_USAGE_BACKEND=firestore)
 mcp-firestore = ["google-cloud-firestore"]
 # ONNX への書き出し (monaka_cli export-onnx)。ONNX Runtime による推論は標準でできる
-onnx = ["onnxruntime", "onnx"]
+onnx = ["onnxruntime", "onnx>=1.22.0"]  # CVE-2026-44512, CVE-2026-63632 ほか (1.22.0 で修正) 対策
 # モデル学習 (monaka_train)
 train = ["tensorboard", "tqdm"]
 # ドキュメントのビルド
