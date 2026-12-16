@@ -6,12 +6,18 @@
 * 列の並び (見出し行がない場合): :py:data:`monaka.cli.SUW_LIST` / :py:data:`monaka.cli.BCPEXPORT_LIST`
 * モデル名の解決: :py:func:`monaka.cli.resolve_model_dirs`
 * 推論と出力の整形: :py:class:`monaka.predictor.EnsemblePredictor` と ``bccwj`` / ``bcpexport`` の Encoder
+
+長単位の後処理 (語彙素などの組み上げ) は、luw_postanalysis の ``python3 -m luw.postanalysis`` をそのまま実行する
+(:py:func:`postanalyze`)。
 """
 import csv
 import gc
 import io
 import json
 import os
+import subprocess
+import sys
+import tempfile
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence
 
@@ -313,6 +319,99 @@ def write_table(rows: List[List[str]], columns: List[str], kind: str, include_he
         return text.encode("utf-8")
 
 
-def output_filename(input_name: str, kind: str) -> str:
+def output_filename(input_name: str, kind: str, suffix: str = "_luw") -> str:
     stem = os.path.splitext(os.path.basename(input_name))[0] or "output"
-    return f"{stem}_luw{EXTENSIONS[kind]}"
+    return f"{stem}{suffix}{EXTENSIONS[kind]}"
+
+
+# ---------------------------------------------------------------- post-analysis (luw_postanalysis)
+# luw_postanalysis (長単位の語彙素などの組み上げ) の置き場所の既定。本番環境の置き場所
+POSTANALYSIS_HOME = "/data/work/luw_postanalysis"
+# luw_postanalysis の辞書DB の既定 (luw.postanalysis と同じ。環境変数 LUW_LEX_DB で変えられる)
+POSTANALYSIS_LEX_DB = "/data/work/luw_postanalysis/lex/lexicon.sqlite"
+
+
+class PostanalysisError(Exception):
+    pass
+
+
+@dataclass
+class PostanalysisConfig:
+    """luw_postanalysis の置き場所 (設定ファイルの [postanalysis])"""
+    home: str  # luw パッケージ (luw/postanalysis.py) と resources/ のあるフォルダ
+    lex_db: Optional[str] = None  # 辞書DB。None なら luw.postanalysis の既定 (LUW_LEX_DB か POSTANALYSIS_LEX_DB)
+
+    @property
+    def lex_db_path(self) -> str:
+        return self.lex_db or os.environ.get("LUW_LEX_DB") or POSTANALYSIS_LEX_DB
+
+    def problems(self) -> List[str]:
+        """後処理を実行できない理由 (なければ空)"""
+        res = list()
+        if not os.path.isfile(os.path.join(self.home, "luw", "postanalysis.py")):
+            res.append(f"luw_postanalysis がありません: {self.home} (luw/postanalysis.py)")
+        if not os.path.isfile(self.lex_db_path):
+            res.append(f"辞書DB がありません: {self.lex_db_path}")
+        return res
+
+
+def postanalysis_config(config: Dict) -> PostanalysisConfig:
+    sec = config.get("postanalysis") or {}
+    home = (sec.get("home") or "").strip()
+    lex_db = (sec.get("lex_db") or "").strip()
+    return PostanalysisConfig(home=os.path.expanduser(home) if home else POSTANALYSIS_HOME,
+                              lex_db=os.path.expanduser(lex_db) if lex_db else None)
+
+
+@dataclass
+class PostanalysisResult:
+    """長単位表 (luw_tbl と同じ列) と確認用の一覧"""
+    columns: List[str]
+    rows: List[List[str]]
+    report_columns: List[str]
+    report_rows: List[List[str]]
+    log: str  # luw.postanalysis が出した集計など
+
+
+def _read_tsv(path: str) -> (List[str], List[List[str]]):
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        lines = [line.rstrip("\r\n") for line in f]
+    lines = [line for line in lines if line]
+    if not lines:
+        return [], []
+    return lines[0].split("\t"), [line.split("\t") for line in lines[1:]]
+
+
+def postanalyze(rows: List[List[str]], pc: PostanalysisConfig, corpus_name: str = "",
+                use_complex: bool = True, func_split: bool = True) -> PostanalysisResult:
+    """長単位解析の結果 (bccwj 形式の行) から、長単位表を組み上げる
+
+    luw_postanalysis の README にある
+    ``python3 -m luw.postanalysis -i monaka.out -o luw.tsv --corpus-name ...`` を、そのまま別プロセスで実行する。
+    monaka.out には predict-bccwj (--output-format bccwj) の出力と同じものを書く。
+    """
+    problems = pc.problems()
+    if problems:
+        raise PostanalysisError("\n".join(problems))
+    with tempfile.TemporaryDirectory(prefix="protool_") as d:
+        monaka_out = os.path.join(d, "monaka.out")
+        luw_tsv = os.path.join(d, "luw.tsv")
+        report = luw_tsv + ".report.tsv"
+        with open(monaka_out, "w", encoding="utf-8", newline="") as f:
+            for r in rows:
+                f.write("\t".join(r) + "\n")
+        cmd = [sys.executable, "-m", "luw.postanalysis", "-i", monaka_out, "-o", luw_tsv,
+               "--corpus-name", corpus_name, "--lex-db", pc.lex_db_path, "--report", report]
+        if not use_complex:
+            cmd.append("--no-complex")
+        if not func_split:
+            cmd.append("--no-func-split")
+        env = dict(os.environ)
+        env["PYTHONPATH"] = os.pathsep.join([pc.home] + ([env["PYTHONPATH"]] if env.get("PYTHONPATH") else []))
+        proc = subprocess.run(cmd, cwd=pc.home, env=env, capture_output=True, text=True, encoding="utf-8")
+        log = proc.stderr.replace(d + os.sep, "")
+        if proc.returncode != 0 or not os.path.isfile(luw_tsv):
+            raise PostanalysisError(log.strip() or f"luw.postanalysis が終了コード {proc.returncode} で終わりました")
+        columns, out_rows = _read_tsv(luw_tsv)
+        report_columns, report_rows = _read_tsv(report) if os.path.isfile(report) else ([], [])
+    return PostanalysisResult(columns, out_rows, report_columns, report_rows, log.strip())

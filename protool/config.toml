@@ -6,3 +6,11 @@
 # 空のときは環境変数 MONAKA_MODEL_DIR、それもなければ ~/.cache/monaka を使う。
 # 例: model_dir = "/opt/monaka/models"
 model_dir = ""
+
+# 長単位表を作る後処理 (luw_postanalysis の python3 -m luw.postanalysis) の置き場所
+[postanalysis]
+# luw_postanalysis のフォルダ (luw パッケージと resources/ のあるところ)。空のときは /data/work/luw_postanalysis
+home = ""
+# 辞書DB (python3 -m luw.lexicon build で作るもの)。
+# 空のときは luw.postanalysis の既定 (環境変数 LUW_LEX_DB、それもなければ /data/work/luw_postanalysis/lex/lexicon.sqlite)
+lex_db = ""

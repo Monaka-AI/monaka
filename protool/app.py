@@ -20,11 +20,16 @@ MAIN_COLUMNS = {
                   "l_reading(L)", "l_pos(L)", "l_cType(L)", "l_cForm(L)"],
 }
 
+MIMES = {"csv": "text/csv", "tsv": "text/tab-separated-values",
+         "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
+
 st.set_page_config(page_title="Monaka 長単位解析", layout="wide")
 
 # モデル置き場は画面ではなく設定ファイル (protool/config.toml か PROTOOL_CONFIG) で指定する
 try:
-    model_dir_root = R.config_model_dir(R.load_config())
+    config = R.load_config()
+    model_dir_root = R.config_model_dir(config)
+    pa_conf = R.postanalysis_config(config)  # luw_postanalysis の置き場所 ([postanalysis])
 except Exception as e:  # noqa: BLE001
     st.error(f"設定ファイルを読み込めません: {e}")
     st.stop()
@@ -173,7 +178,64 @@ out_kind = d1.selectbox("ファイル形式", kinds, index=kinds.index(table.kin
 out_header = d2.checkbox("先頭行に列名を入れる", value=header,
                          help="入力に列名がない場合は predict-bccwj の出力と同じく列名なしが既定")
 out_bytes = R.write_table(rows, columns, out_kind, include_header=out_header, encoding=table.encoding)
-mime = {"csv": "text/csv", "tsv": "text/tab-separated-values",
-        "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}[out_kind]
 st.download_button("結果をダウンロード", data=out_bytes, file_name=R.output_filename(uploaded.name, out_kind),
-                   mime=mime, type="primary")
+                   mime=MIMES[out_kind], type="primary")
+
+# ------------------------------------------------------------ post-analysis (luw_postanalysis)
+st.divider()
+st.subheader("長単位表を作る (語彙素などの組み上げ)")
+st.write("上の解析結果から、luw_postanalysis (`python3 -m luw.postanalysis -i monaka.out -o luw.tsv --corpus-name …`) で、"
+         "長単位の語彙素・語彙素読みなどを組み上げた長単位表 (`luw_tbl` と同じ列) と確認用の一覧を作ります。")
+if output_format != "bccwj":
+    st.info("長単位表は、出力形式 (--output-format) が bccwj のときだけ作れます。")
+    st.stop()
+problems = pa_conf.problems()
+if problems:
+    st.warning("長単位表を作れません。設定ファイルの [postanalysis] を確認してください。\n\n"
+               + "\n".join(f"- {p}" for p in problems))
+    st.stop()
+
+p1, p2 = st.columns([1, 2])
+corpus_name = p1.text_input("コーパス名 (--corpus-name)", value="", help="長単位表の corpusName 列に入れる値")
+use_complex = p2.checkbox("複合辞・連語リストを使う", value=True, help="オフにすると --no-complex")
+func_split = p2.checkbox("リストにない助詞・助動詞の長単位を短単位に戻す", value=True,
+                         help="オフにすると --no-func-split")
+pa_key = (run_key, corpus_name, use_complex, func_split, pa_conf.home, pa_conf.lex_db_path)
+if st.button("長単位表を作る", type="primary"):
+    try:
+        with st.spinner("長単位表を作っています…"):
+            post = R.postanalyze(rows, pa_conf, corpus_name=corpus_name, use_complex=use_complex,
+                                 func_split=func_split)
+    except R.PostanalysisError as e:
+        st.error("長単位表を作れませんでした。")
+        st.code(str(e), language=None)
+        st.stop()
+    st.session_state["post"] = {"key": pa_key, "result": post}
+
+post = st.session_state.get("post")
+if not post or post["key"] != pa_key:
+    st.stop()
+post = post["result"]
+st.success(f"長単位表を作りました ({len(post.rows):,} 長単位, 確認用の一覧 {len(post.report_rows):,} 件)")
+with st.expander("集計 (luw.postanalysis の出力)"):
+    st.code(post.log, language=None)
+t1, t2 = st.tabs(["長単位表", "確認用の一覧"])
+t1.dataframe(to_frame(post.rows[:PREVIEW_ROWS], post.columns), hide_index=True, height=420)
+t2.dataframe(to_frame(post.report_rows[:PREVIEW_ROWS], post.report_columns), hide_index=True, height=300)
+
+e1, e2 = st.columns(2)
+pa_kind = e1.selectbox("ファイル形式", kinds, index=kinds.index(table.kind), key="pa_kind",
+                       format_func=lambda k: R.FILE_KINDS[k] + (" (入力と同じ)" if k == table.kind else ""))
+pa_header = e2.checkbox("先頭行に列名を入れる", value=True, key="pa_header",
+                        help="luw.postanalysis の既定 (列名あり)。オフにすると --no-header と同じ")
+b1, b2 = st.columns(2)
+b1.download_button("長単位表をダウンロード",
+                   data=R.write_table(post.rows, post.columns, pa_kind, include_header=pa_header,
+                                      encoding=table.encoding),
+                   file_name=R.output_filename(uploaded.name, pa_kind, "_luw_tbl"),
+                   mime=MIMES[pa_kind], type="primary")
+b2.download_button("確認用の一覧をダウンロード",
+                   data=R.write_table(post.report_rows, post.report_columns, pa_kind, include_header=True,
+                                      encoding=table.encoding),
+                   file_name=R.output_filename(uploaded.name, pa_kind, "_luw_tbl.report"),
+                   mime=MIMES[pa_kind])
