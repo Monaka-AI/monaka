@@ -5,14 +5,14 @@
 # パッケージ自体はインストールしない (pip install --dry-run --report で解決結果だけ得る) ので、
 # torch のような大きな wheel もダウンロードしない。
 #
-# - main / dev/merge への push と pull request: 依存定義が変わったときに実行
+# - main / dev/transformers5 / dev/mcp への push と pull request: 依存定義が変わったときに実行
 # - 毎週月曜: 新しく公表された脆弱性を検出するために定期実行
 # - Actions タブから手動実行も可能
 name: audit
 
 on:
   push:
-    branches: [main, dev/merge]
+    branches: [main, dev/transformers5, dev/mcp]
     paths:
       - "pyproject.toml"
       - "requirements.txt"
