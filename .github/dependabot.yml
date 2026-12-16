@@ -1,6 +1,7 @@
 # Dependabot の設定
 #
 # - github-actions: ワークフローで使う Action (コミット SHA で固定) を週1回まとめて更新する PR を作る
+#                   (target-branch を指定しないので、PR はリポジトリの既定ブランチ main 宛てになる)
 # - pip: バージョン更新の PR は作らず (open-pull-requests-limit: 0)、
 #        脆弱性が見つかったときのセキュリティ更新だけを受け取る
 #        (リポジトリの Settings -> Code security で
@@ -9,7 +10,6 @@ version: 2
 updates:
   - package-ecosystem: github-actions
     directory: "/"
-    target-branch: dev/merge
     schedule:
       interval: weekly
     groups:
